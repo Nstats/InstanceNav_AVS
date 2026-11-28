@@ -32,8 +32,9 @@ class Proposal:
 
 class AVSDecision:
     def __init__(self, verify: Callable, distance_threshold: float = 4.0, same_instance_m: float = 0.8,
-                 log: Optional[Callable] = None):
+                 log: Optional[Callable] = None, *, gate_only: bool = False):
         self._verify = verify
+        self.gate_only = gate_only
         self.distance_threshold = float(distance_threshold)
         self.same_instance_m = float(same_instance_m)
         self._log = log or (lambda *args, **kwargs: None)
@@ -69,13 +70,15 @@ class AVSDecision:
         eligible = [i for i in usable if proposals[i].distance < self.distance_threshold]
         if not eligible:
             return []
-        self.verification_calls += 1
-        matches = self._verify(rgb, [list(map(float, proposals[i].box)) for i in eligible],
-                               {**(context or {}), 'stage': 'goal_confirmation', 'box_indices': eligible})
-        yes = [i for i, answer in zip(eligible, matches) if answer == 'yes']
-        if yes:
-            self.committed = [proposals[i].cloud for i in yes]
+        accepted = eligible
+        if not self.gate_only:
+            self.verification_calls += 1
+            matches = self._verify(rgb, [list(map(float, proposals[i].box)) for i in eligible],
+                                   {**(context or {}), 'stage': 'goal_confirmation', 'box_indices': eligible})
+            accepted = [i for i, answer in zip(eligible, matches) if answer == 'yes']
+        if accepted:
+            self.committed = [proposals[i].cloud for i in accepted]
             self.commit_count += 1
-            self._log('vlfm_commit', context=context, box_indices=yes,
-                      distances_m=[round(float(proposals[i].distance), 3) for i in yes])
-        return yes
+            self._log('vlfm_commit', context=context, box_indices=accepted,
+                      distances_m=[round(float(proposals[i].distance), 3) for i in accepted])
+        return accepted

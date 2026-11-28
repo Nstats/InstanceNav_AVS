@@ -52,7 +52,7 @@ def sha256(path):
 def validate_avs_settings(dataset='instancenav'):
     """Check the effective switches, not the preset name. No model or GPU imports."""
     from configs.navigation_config import (
-        instance_collect_only_enabled, instance_confirmation_enabled, instance_confirmation_mode,
+        env_bool, instance_collect_only_enabled, instance_confirmation_enabled, instance_confirmation_mode,
         instance_confirmation_threshold, post_confirmation_contradiction_check_enabled,
         preserve_positive_evidence_on_recovery_enabled, relative_evidence_enabled,
         validate_instance_ablation, verify_before_candidate_enabled)
@@ -63,6 +63,10 @@ def validate_avs_settings(dataset='instancenav'):
                     'ENABLE_RELATIVE_EVIDENCE=false': not relative_evidence_enabled(),
                     'INSTANCE_COLLECT_ONLY=false': not instance_collect_only_enabled()}
     threshold, admission = instance_confirmation_threshold(), verify_before_candidate_enabled()
+    gate_only = env_bool('VLFM_GATE_ONLY', False)
+    if gate_only:
+        requirements['VLFM_GATE_ONLY with A0 (confirmation on, no approach, instance scope)'] = (
+            enabled and not summary['candidate_approach'] and summary['scope'] == 'instance')
     if enabled:
         approach = summary['candidate_approach']
         requirements.update({
@@ -85,7 +89,7 @@ def validate_avs_settings(dataset='instancenav'):
     problems = [rule for rule, ok in requirements.items() if not ok]
     if problems:
         raise ValueError('NAV_BASE=vlfm requires ' + '; '.join(problems))
-    return dict(summary, avs=enabled, threshold=threshold, admission=admission)
+    return dict(summary, avs=enabled, threshold=threshold, admission=admission, gate_only=gate_only)
 
 
 def activate():

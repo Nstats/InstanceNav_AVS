@@ -40,6 +40,21 @@ def test_one_yes_commits_and_no_unknown_leave_no_trace():
     assert len(boxes) == 2  # all eligible boxes in one request
 
 
+def test_gate_only_matches_all_yes_without_calling_the_verifier():
+    verify = mock.Mock(return_value=['yes', 'yes'])
+    gate = AVSDecision(mock.Mock(side_effect=AssertionError('unexpected verification')), gate_only=True)
+    reference = AVSDecision(verify)
+    frame = [Proposal([0, 0, 1, 1], points, distance) for points, distance in
+             [(None, 0.5), (cloud(1, 0), 4.0), (cloud(2, 0), 3.99), (cloud(3, 0), 2.0)]]
+    for decision in (gate, reference):
+        assert decision.select(frame, None) == [2, 3]
+        assert decision.select([Proposal([0, 0, 1, 1], cloud(2.3, 0), 4.3)], None) == [0]
+        decision.withdraw('target_map_cleared')
+        assert decision.select(frame, None) == [2, 3]
+    assert gate.verification_calls == 0
+    assert verify.call_count == 2
+
+
 def test_after_commit_only_the_same_instance_refines_without_requests():
     verify = mock.Mock(return_value=['yes'])
     avs = AVSDecision(verify, same_instance_m=0.8)

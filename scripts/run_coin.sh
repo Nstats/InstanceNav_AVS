@@ -52,6 +52,7 @@ set -euo pipefail
 # switches (description exploration, relations, group/room filters, base fixes); with
 # instance confirmation on it runs AVS A0 only (--enable-candidate-approach false).
 : "${NAV_BASE:=psgnav}"
+: "${VLFM_GATE_ONLY:=false}"
 # Rejection ablations (same switches as scripts/run_instance100.sh); none = no/unknown
 # answers leave no trace (AVS). no / non_yes exclude the candidate for the episode (E3 / E4).
 : "${INSTANCE_REJECTION_POLICY:=none}"
@@ -124,6 +125,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
                                     episode after a "no" (no, E3) or any non-yes answer (non_yes, E4)
   --instance-rejection-scope episode|approach  (default: episode)
   --instance-verification-scope instance|category  (default: instance; category = E2)
+  --vlfm-gate-only BOOL     VLFM A0G: accept eligible candidates without VLM verification
   --goal-refresh-after-lock BOOL    Move the locked goal point to its newest estimate (default: false)
   --goal-refresh-radius-m M         Largest refresh jump in metres, (0, 5] (default: 1.5)
   --depth-valid-fraction-gate F     Minimum valid-depth fraction of a box centre, [0, 1);
@@ -137,7 +139,7 @@ switch_flags=" landmark-comparison-repeats landmark-comparison-workers enable-in
   enable-post-confirmation-contradiction-check preserve-positive-evidence-on-recovery
   instance-collect-only rag-mode vlm enable-candidate-approach goal-refresh-after-lock
   goal-refresh-radius-m depth-valid-fraction-gate instance-rejection-policy instance-rejection-scope
-  instance-verification-scope "
+  instance-verification-scope vlfm-gate-only "
 switch_flags=" $(echo $switch_flags) "
 
 need_value() {
@@ -197,7 +199,7 @@ esac
 for name in ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER \
     ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION VERIFY_BEFORE_CANDIDATE \
     ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY \
-    INSTANCE_COLLECT_ONLY ENABLE_RELATIVE_EVIDENCE ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK; do
+    INSTANCE_COLLECT_ONLY ENABLE_RELATIVE_EVIDENCE ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK VLFM_GATE_ONLY; do
   normalize_bool "$name"
 done
 [[ "$GOAL_REFRESH_RADIUS_M" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v v="$GOAL_REFRESH_RADIUS_M" 'BEGIN{exit !(v > 0 && v <= 5)}' \
@@ -205,6 +207,7 @@ done
 [[ "$DEPTH_VALID_FRACTION_GATE" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v v="$DEPTH_VALID_FRACTION_GATE" 'BEGIN{exit !(v >= 0 && v < 1)}' \
   || fail "DEPTH_VALID_FRACTION_GATE must be in [0, 1), got: $DEPTH_VALID_FRACTION_GATE"
 [[ "$ENABLE_RELATIVE_EVIDENCE" == false ]] || fail 'ENABLE_RELATIVE_EVIDENCE must stay false for CoIN'
+[[ "$VLFM_GATE_ONLY" == false || "$NAV_BASE" == vlfm ]] || fail 'VLFM_GATE_ONLY requires VLFM'
 for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS INSTANCE_CONFIRMATION_THRESHOLD; do
   [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || fail "$name must be a positive integer, got: ${!name}"
 done
@@ -289,7 +292,7 @@ export ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER EN
 export INSTANCE_CONFIRMATION_THRESHOLD VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT
 export ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY
 export ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM ENABLE_CANDIDATE_APPROACH
-export GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE
+export GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE VLFM_GATE_ONLY
 export INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE INSTANCE_VERIFICATION_SCOPE
 unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 
@@ -309,6 +312,7 @@ export PYTHONPATH="$PWD/habitat-lab:$PWD:$PWD/GLIP${PYTHONPATH:+:$PYTHONPATH}"
 
 if [[ "$NAV_BASE" == vlfm ]]; then
   "$psgnav_python" -m nav_bases.vlfm_runtime check --group navigation
+  "$psgnav_python" -c "from nav_bases.vlfm_runtime import validate_avs_settings; validate_avs_settings('coin')"
 fi
 
 switch_summary() {
@@ -319,7 +323,7 @@ switch_summary() {
       ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY \
       ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM QWEN_MODEL_NAME PSGNAV_MODEL_BACKEND ENABLE_CANDIDATE_APPROACH \
       GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE \
-      INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE INSTANCE_VERIFICATION_SCOPE; do
+      INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE INSTANCE_VERIFICATION_SCOPE VLFM_GATE_ONLY; do
     echo "${name}: ${!name}"
   done
 }
@@ -396,7 +400,7 @@ names = ('LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANC
          'INSTANCE_VERIFICATION_PROMPT PSGNAV_API_MAX_TOKENS PSGNAV_API_CACHE_SIZE PSGNAV_EXACT_CACHE '
          'ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M '
          'DEPTH_VALID_FRACTION_GATE NAV_BASE INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE '
-         'INSTANCE_VERIFICATION_SCOPE').split()
+         'INSTANCE_VERIFICATION_SCOPE VLFM_GATE_ONLY').split()
 info = {'dataset': 'coin', 'protocol': 'coin-official', 'nav_base': os.environ['NAV_BASE'], 'split': os.environ['RUN_INFO_SPLIT'],
         'config': os.environ['RUN_INFO_CONFIG'], 'subset': os.environ['RUN_INFO_SUBSET'] or None,
         'pool': os.environ['RUN_INFO_POOL'] or None,

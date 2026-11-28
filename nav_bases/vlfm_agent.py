@@ -364,8 +364,9 @@ class VLFMNavAgent:
         if self.avs_settings['avs']:
             from nav_bases.avs_decision import AVSDecision
             from utils.instance_verifier import log_instance_verification
-            from utils.model_client import get_model_client
-            self.model_client = get_model_client(getattr(args, 'server_port', None))
+            if not self.avs_settings['gate_only']:
+                from utils.model_client import get_model_client
+                self.model_client = get_model_client(getattr(args, 'server_port', None))
             if self.avs_settings['candidate_approach']:
                 from nav_bases.vlfm_approach import ApproachDecision
                 self.policy.avs = ApproachDecision(self._verify, distance_threshold=self.distance_threshold,
@@ -373,7 +374,7 @@ class VLFMNavAgent:
                                                    threshold=self.avs_settings['threshold'], log=log_instance_verification)
             else:
                 self.policy.avs = AVSDecision(self._verify, distance_threshold=self.distance_threshold,
-                                              log=log_instance_verification)
+                                              log=log_instance_verification, gate_only=self.avs_settings['gate_only'])
             self.policy.avs_context = self._log_context
         print(f'[VLFM base] avs={self.avs_settings["avs"]} settings={settings} '
               f'rgb_pixel_map={"coin" if rgb_pixel_map is not None else "identity"}', flush=True)

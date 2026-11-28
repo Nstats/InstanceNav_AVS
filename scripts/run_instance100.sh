@@ -68,6 +68,7 @@ unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 # 物体导航底座 (--nav-base)：psgnav（默认，运行 PSG_Nav.py，行为不变）或 vlfm（运行 VLFM_Nav.py）。
 #   vlfm 需先启动 scripts/launch_vlfm_servers.sh；支持 A0、B、RA 和按帧两票的 E5。
 : "${NAV_BASE:=psgnav}"  # --nav-base
+: "${VLFM_GATE_ONLY:=false}"
 
 # 0: preflight then navigate. --check-only sets 1 and exits after validation.
 full=0
@@ -89,6 +90,7 @@ Same-named environment variables set the defaults below.
 Flags override those environment variables.
 
 Options:
+  --vlfm-gate-only BOOL             VLFM A0G: accept eligible candidates without VLM verification
   --landmark-comparison-repeats N   Positive integer (default: 1)
   --landmark-comparison-workers N   Positive integer (default: 10)
   --enable-instance-description-for-exploration BOOL
@@ -272,7 +274,7 @@ while (( $# > 0 )); do
       INSTANCE_VERIFICATION_PROMPT="$2"
       shift 2
       ;;
-    --instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
+    --vlfm-gate-only|--instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
       require_option_value "$1" "${2:-}"
       ablation_name="${1#--}"
       ablation_name="${ablation_name//-/_}"
@@ -377,6 +379,11 @@ normalize_bool_var PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY
 normalize_bool_var INSTANCE_COLLECT_ONLY
 normalize_bool_var INSTANCE_VERIFICATION_RECORD_INPUTS
 normalize_bool_var ENABLE_CANDIDATE_APPROACH
+normalize_bool_var VLFM_GATE_ONLY
+if [[ "$VLFM_GATE_ONLY" == true && "$NAV_BASE" != vlfm ]]; then
+  echo 'VLFM_GATE_ONLY requires VLFM' >&2
+  exit 2
+fi
 INSTANCE_REJECTION_SCOPE="${INSTANCE_REJECTION_SCOPE,,}"
 case "$INSTANCE_REJECTION_SCOPE" in
   episode|approach) ;;
@@ -479,7 +486,7 @@ export ENABLE_RELATIVE_EVIDENCE RELATIVE_EVIDENCE_CALIBRATION RELATIVE_EVIDENCE_
 export RELATIVE_EVIDENCE_EARLY_STOP RELATIVE_EVIDENCE_PAIRWISE RELATIVE_EVIDENCE_DROP_REJECTED
 export RAG_MODE
 export VLM
-export NAV_BASE
+export NAV_BASE VLFM_GATE_ONLY
 case "$VLM" in
   qwen3.5-flash)
     export QWEN_MODEL_NAME=qwen3.5-flash
@@ -576,6 +583,7 @@ if (( check_only )); then
   echo "INSTANCE_CONFIRMATION_MODE: ${INSTANCE_CONFIRMATION_MODE}"
   echo "INSTANCE_VERIFICATION_PROMPT: ${INSTANCE_VERIFICATION_PROMPT}"
   echo "INSTANCE_VERIFICATION_SCOPE: ${INSTANCE_VERIFICATION_SCOPE}"
+  echo "VLFM_GATE_ONLY: ${VLFM_GATE_ONLY}"
   echo "INSTANCE_REJECTION_POLICY: ${INSTANCE_REJECTION_POLICY}"
   echo "INSTANCE_REJECTION_SCOPE: ${INSTANCE_REJECTION_SCOPE}"
   echo "ENABLE_CANDIDATE_APPROACH: ${ENABLE_CANDIDATE_APPROACH}"
@@ -616,6 +624,7 @@ run_worker() {
     echo "INSTANCE_CONFIRMATION_MODE: ${INSTANCE_CONFIRMATION_MODE}"
     echo "INSTANCE_VERIFICATION_PROMPT: ${INSTANCE_VERIFICATION_PROMPT}"
     echo "INSTANCE_VERIFICATION_SCOPE: ${INSTANCE_VERIFICATION_SCOPE}"
+    echo "VLFM_GATE_ONLY: ${VLFM_GATE_ONLY}"
     echo "INSTANCE_REJECTION_POLICY: ${INSTANCE_REJECTION_POLICY}"
     echo "INSTANCE_REJECTION_SCOPE: ${INSTANCE_REJECTION_SCOPE}"
     echo "ENABLE_CANDIDATE_APPROACH: ${ENABLE_CANDIDATE_APPROACH}"
@@ -700,6 +709,7 @@ run_dual() {
   echo "INSTANCE_CONFIRMATION_MODE: ${INSTANCE_CONFIRMATION_MODE}"
   echo "INSTANCE_VERIFICATION_PROMPT: ${INSTANCE_VERIFICATION_PROMPT}"
   echo "INSTANCE_VERIFICATION_SCOPE: ${INSTANCE_VERIFICATION_SCOPE}"
+  echo "VLFM_GATE_ONLY: ${VLFM_GATE_ONLY}"
   echo "INSTANCE_REJECTION_POLICY: ${INSTANCE_REJECTION_POLICY}"
   echo "INSTANCE_REJECTION_SCOPE: ${INSTANCE_REJECTION_SCOPE}"
   echo "ENABLE_CANDIDATE_APPROACH: ${ENABLE_CANDIDATE_APPROACH}"
@@ -853,6 +863,7 @@ exec 3>&1
   echo "INSTANCE_CONFIRMATION_MODE: ${INSTANCE_CONFIRMATION_MODE}"
   echo "INSTANCE_VERIFICATION_PROMPT: ${INSTANCE_VERIFICATION_PROMPT}"
   echo "INSTANCE_VERIFICATION_SCOPE: ${INSTANCE_VERIFICATION_SCOPE}"
+  echo "VLFM_GATE_ONLY: ${VLFM_GATE_ONLY}"
   echo "INSTANCE_REJECTION_POLICY: ${INSTANCE_REJECTION_POLICY}"
   echo "INSTANCE_REJECTION_SCOPE: ${INSTANCE_REJECTION_SCOPE}"
   echo "ENABLE_CANDIDATE_APPROACH: ${ENABLE_CANDIDATE_APPROACH}"

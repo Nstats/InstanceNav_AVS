@@ -262,7 +262,7 @@ def main():
                         help='model for all calls; part of the run settings and the suite identity')
     parser.add_argument('--nav-base', default='psgnav', choices=NAV_BASES,
                         help='navigation base; VLFM checks its capabilities against the final flags')
-    switches = {**COMMON, **RELATIVE_OPTIONS}
+    switches = {**COMMON, **RELATIVE_OPTIONS, 'VLFM_GATE_ONLY': 'false'}
     del switches['VLM']  # already handled above, including suite identity
     group = parser.add_argument_group('navigation overrides (applied after the preset)')
     for key, default in switches.items():
@@ -283,7 +283,7 @@ def main():
     overrides = {key: getattr(args, key) for key in switches if getattr(args, key) is not None}
     resolved = settings(args.experiment, args.vlm, args.nav_base, overrides)
     cmd = launch_command(resolved, args.gpus, args.timestamp, args.resume, full=args.full)
-    env = {**os.environ, **resolved, 'PSGNAV_PYTHON': sys.executable,
+    env = {**os.environ, 'VLFM_GATE_ONLY': 'false', **resolved, 'PSGNAV_PYTHON': sys.executable,
            'NAV_BASE': args.nav_base, 'INSTANCE_ABLATION_ID': args.experiment}
     for legacy in ('ENABLE_CONTRADICTION_CHECK', 'ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL'):
         env.pop(legacy, None)
