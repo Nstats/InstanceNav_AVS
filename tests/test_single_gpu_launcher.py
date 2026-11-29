@@ -41,7 +41,8 @@ def launch(tmp_path, gpus, *options, **extra):
     fake.chmod(0o755)
     env = {**os.environ, 'PSGNAV_PYTHON': str(fake), **extra}
     env.pop('ENABLE_CONTRADICTION_CHECK', None)
-    process = subprocess.Popen(['bash', str(script), '--gpus', gpus, '--timestamp', 'test', *options],
+    device_args = ['--gpus', gpus] if gpus is not None else []
+    process = subprocess.Popen(['bash', str(script), *device_args, '--timestamp', 'test', *options],
                                cwd=tmp_path, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, start_new_session=True)
     try:
@@ -66,6 +67,14 @@ def test_single_gpu_runs_one_worker_on_that_gpu(tmp_path):
     assert any(' merge ' in f' {line} ' and '--gpus 2' in line for line in calls)
     assert 'GPUs: 2 (1 worker(s))' in stdout and 'gpu2 exit 0' in stdout
     assert (tmp_path / 'outputs/instancenav_val10_100_test_gpu2.log').exists()
+
+
+def test_shared_gpu_workers_have_distinct_slots_and_the_same_device(tmp_path):
+    code, out, err, calls = launch(tmp_path, None, '--two-workers-on-gpu', '0')
+    assert code == 0, out + err
+    workers = [line.split() for line in calls if 'PSG_Nav.py' in line]
+    assert sorted((w[0], w[w.index('--worker-gpu') + 1]) for w in workers) == [('0', '0'), ('0', '1')]
+    assert any(' merge ' in line and '--gpus 0,1' in line for line in calls)
 
 
 def test_full_val_propagates_to_both_workers_and_merge(tmp_path):

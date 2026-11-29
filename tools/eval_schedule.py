@@ -47,7 +47,7 @@ def _write(path, state):
     os.replace(temporary, path)
 
 
-def init_schedule(path, total, max_episode_steps=1000):
+def init_schedule(path, total, max_episode_steps=1000, *, completed_prefix=()):
     path = Path(path)
     if path.exists():
         raise FileExistsError(f'schedule already exists: {path}')
@@ -64,6 +64,23 @@ def init_schedule(path, total, max_episode_steps=1000):
     with _exclusive(path):
         if path.exists():
             raise FileExistsError(f'schedule already exists: {path}')
+        if completed_prefix:
+            # Import a verified single-worker prefix before publishing the queue.
+            # A retry after interruption may find the worker copy but no queue yet.
+            folder = path.parent / 'gpu0'
+            folder.mkdir(exist_ok=True)
+            indexed = [dict(row, dataset_index=i) for i, row in enumerate(completed_prefix)]
+            if len(indexed) > total:
+                raise ValueError('More completed episodes than tasks in the queue')
+            keys = ('dataset_index', 'episode_id', 'scene_id', 'goal_object_id', 'goal',
+                    'success', 'spl', 'softspl', 'distance_to_goal', 'num_steps')
+            state['assignments'] = [dict({k: row[k] for k in keys}, gpu=0, status='done') for row in indexed]
+            state['pending'] = state['pending'][len(indexed):]
+            if (folder / 'results.txt').exists():
+                if _load_result_rows(folder) != indexed:
+                    raise ValueError(f'Conflicting worker results in {folder}')
+            else:
+                _write_result_lines(folder / 'results.txt', indexed)
         _write(path, state)
     return state
 

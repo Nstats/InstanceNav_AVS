@@ -182,14 +182,49 @@ def load_config(config_path, split=None):
     return config
 
 
+def resume_single_to_queue(config, queue):
+    """Verify completed CoIN episodes against the iterator used by queue workers."""
+    import ast
+    import habitat
+    import utils.coin_dataset  # register CoINInstanceNav-v1
+    from tools.eval_schedule import init_schedule
+
+    root = queue.parent
+    prior = json.loads((root / 'run_info.json').read_text())
+    if prior['mode'] != 'single' or prior['split'] != config.DATASET.SPLIT:
+        raise ValueError('Expected single-process CoIN results from the selected split')
+    if (root / 'gpu1' / 'results.txt').exists():
+        raise ValueError('Unexpected worker 1 results without their original schedule')
+    dataset = habitat.make_dataset(config.DATASET.TYPE, config=config.DATASET)
+    options = {k.lower(): v for k, v in config.ENVIRONMENT.ITERATOR_OPTIONS.items()}
+    episodes = dataset.get_episode_iterator(seed=config.SEED, **options)
+    rows = [ast.literal_eval(line) for line in (root / 'experiment_0' / 'results.txt').read_text().splitlines()
+            if line.strip()]
+    total = len(dataset.episodes)
+    if prior['total'] != total or len(rows) > total:
+        raise ValueError('Saved results do not match the requested CoIN task count')
+    for index, row in enumerate(rows):
+        ep = next(episodes)
+        if (str(row['episode_id']), row['scene_id'], str(row['goal_object_id'])) != (
+                str(ep.episode_id), ep.scene_id, str(ep.goal_object_id)):
+            raise ValueError(f'Saved CoIN episode differs from the dataset at index {index}')
+    init_schedule(queue, total, config.ENVIRONMENT.MAX_EPISODE_STEPS, completed_prefix=rows)
+    print(f'CoIN resume: kept {len(rows)}/{total} completed episodes; {total - len(rows)} pending.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='configs/coin_contextnav.yaml')
     parser.add_argument('--split', default=None, choices=tuple(SPLIT_SIZES))
     parser.add_argument('--check-api', action='store_true')
     parser.add_argument('--count-only', action='store_true', help='Print the selected episode count and exit')
+    parser.add_argument('--resume-single-to-queue', type=Path, metavar='SCHEDULE',
+                        help='initialize a queue from verified single-process results')
     args = parser.parse_args()
     config = load_config(args.config, args.split)
+    if args.resume_single_to_queue:
+        resume_single_to_queue(config, args.resume_single_to_queue)
+        return 0
     if args.count_only:
         import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()):

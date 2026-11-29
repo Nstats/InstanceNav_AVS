@@ -60,6 +60,25 @@ def test_requeue_returns_only_interrupted_tasks(tmp_path):
     assert done == [0]
 
 
+def test_imported_single_process_results_survive_resume_and_merge(tmp_path):
+    path = tmp_path / 'schedule.json'
+    prior = dict(episode_id='55', scene_id='room', goal_object_id='8', **_done_metrics())
+    init_schedule(path, 3, completed_prefix=[prior])
+    assert claim_next(path, 1) == 1
+    assert requeue_running(path)['pending'] == [1, 2]
+    for worker, index in [(0, 1), (1, 2)]:
+        assert claim_next(path, worker) == index
+        finish_episode(path, worker, index, **_done_metrics())
+        folder = tmp_path / f'gpu{worker}'
+        folder.mkdir(exist_ok=True)
+        with (folder / 'results.txt').open('a') as f:
+            print(dict(prior, dataset_index=index, episode_id=str(55 + index)), file=f)
+    status = merge_worker_results(tmp_path, [0, 1], 3)
+    assert status == dict(total=3, completed=3, missing_indices=[], duplicate_indices=[])
+    merged = (tmp_path / 'experiment_0/results.txt').read_text().splitlines()
+    assert ast.literal_eval(merged[0]) == dict(prior, dataset_index=0)
+
+
 def test_progress_line_uses_completed_tasks_and_wall_clock():
     idle = {
         'total': 100,

@@ -77,6 +77,7 @@ settings_only=0  # Used by the preset launcher's --dry-run (no assets, torch or 
 passthrough=()
 user_timestamp=""
 gpu_list=""
+shared_gpu=""
 worker_gpu=""
 work_queue=""
 resume=0
@@ -158,6 +159,7 @@ Options:
   --gpus A[,B...]                   Run the 100 tasks on one or more GPUs (default: 0,1). Each GPU keeps
                                     one process, claims the next unfinished task, and
                                     writes its own log
+  --two-workers-on-gpu N            Run two queue workers on physical GPU N.
   --full                            Use all 1,000 official val tasks (default: fixed 100)
   --check-only                      Validate inputs without navigation
   -h, --help                        Show this help
@@ -337,6 +339,11 @@ while (( $# > 0 )); do
       gpu_list="$2"
       shift 2
       ;;
+    --two-workers-on-gpu)
+      require_option_value "$1" "${2:-}"
+      shared_gpu="$2"
+      shift 2
+      ;;
     --worker-gpu)
       require_option_value "$1" "${2:-}"
       worker_gpu="$2"
@@ -436,6 +443,13 @@ if [[ "$INSTANCE_COLLECT_ONLY" == true && "$ENABLE_POST_CONFIRMATION_CONTRADICTI
   exit 2
 fi
 # Apply the default only to the launcher, never to its single-GPU workers.
+if [[ -n "$shared_gpu" ]]; then
+  if [[ ! "$shared_gpu" =~ ^[0-9]+$ || -n "$gpu_list$worker_gpu" ]]; then
+    echo '--two-workers-on-gpu expects one GPU and cannot be combined with other GPU flags' >&2
+    exit 2
+  fi
+  gpu_list=0,1  # Queue slots; both workers use the same CUDA device.
+fi
 if [[ -z "${gpu_list}" && -z "${worker_gpu}" ]]; then
   gpu_list="0,1"
 fi
@@ -694,7 +708,11 @@ run_dual() {
   results_root="$PWD/data/results_instancenav_${run_timestamp}"
   queue="${results_root}/schedule.json"
   mkdir -p outputs "${results_root}"
-  echo "GPUs: ${gpu_ids[*]} (${#gpu_ids[@]} worker(s))"
+  if [[ -n "$shared_gpu" ]]; then
+    echo "Physical GPU: $shared_gpu (workers 0 and 1)"
+  else
+    echo "GPUs: ${gpu_ids[*]} (${#gpu_ids[@]} worker(s))"
+  fi
   echo "Timestamp: ${run_timestamp}"
   echo "LANDMARK_COMPARISON_REPEATS: ${LANDMARK_COMPARISON_REPEATS}"
   echo "LANDMARK_COMPARISON_WORKERS: ${LANDMARK_COMPARISON_WORKERS}"
@@ -776,7 +794,7 @@ run_dual() {
   declare -A worker_gpu_of=() worker_status=()
   trap '(( ${#worker_pids[@]} )) && kill "${worker_pids[@]}" 2>/dev/null || true' INT TERM
   for gpu in "${gpu_ids[@]}"; do
-    CUDA_VISIBLE_DEVICES="${gpu}" bash "${script_path}" --worker-gpu "${gpu}" "${worker_common[@]}" &
+    CUDA_VISIBLE_DEVICES="${shared_gpu:-$gpu}" bash "${script_path}" --worker-gpu "${gpu}" "${worker_common[@]}" &
     worker_pids+=($!)
     worker_gpu_of[$!]="${gpu}"
   done
