@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RTX 5070 Ti（16 GB）：CoIN val_unseen 全集，一套感知服务和三个测评进程共用 GPU 0。
+# RTX 5070 Ti：先跑三组 CoIN val_unseen，再跑 InstanceNav val 的主动接近实验；每组均由 GPU 0 上的三个进程分题。
 cd "$(dirname "$0")/.." || exit 1
 # 旧脚本启动的服务仍占用相同端口时，沿用原会话。
 session=vlfm_5070ti
@@ -50,5 +50,25 @@ INSTANCE_ABLATION_ID=A0E5 bash scripts/run_coin_e0.sh \
   --instance-confirmation-threshold 2 \
   --instance-confirmation-count-unit frame \
   --timestamp "$run" $(coin_resume "$run") || status=$?
+
+# B · InstanceNav val 全集：主动接近候选，4 米内核验实例描述，一次 yes 即接纳。
+suite=vlfm_full_complexity_8b
+run=inst_val_full_vlfm_B_8b_5070ti_r1
+resume=()
+if [[ -f "outputs/instance_ablation_runs/$suite/$run/manifest.json" ]]; then
+  resume=(--resume)
+fi
+
+bash scripts/run_instance_ablation.sh B \
+  --full \
+  --worker-devices 0,0,0 \
+  --nav-base vlfm \
+  --vlm qwen3-vl-8b-instruct \
+  --enable-candidate-approach true \
+  --enable-instance-confirmation true \
+  --instance-confirmation-threshold 1 \
+  --instance-verification-scope instance \
+  --instance-verification-prompt match_visible_evidence \
+  --suite "$suite" --timestamp "$run" "${resume[@]}" || status=$?
 
 exit "$status"
