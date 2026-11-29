@@ -31,6 +31,7 @@ class DiscretePointNavPolicy(nn.Module):
         self.net = PointNavResNetNet(discrete_actions=True)
         self.action_distribution = _CategoricalHead()
 
+    @torch.no_grad()
     def act(self, observations, rnn_hidden_states, prev_actions, masks, deterministic=False):
         features, rnn_hidden_states, _ = self.net(observations, rnn_hidden_states, prev_actions, masks)
         logits = self.action_distribution(features)

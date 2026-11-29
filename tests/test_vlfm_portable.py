@@ -58,6 +58,25 @@ assert 'models.yolo' not in sys.modules and 'lavis_itm' not in sys.modules
     subprocess.run([sys.executable, '-c', code], env=env, cwd=tmp_path, check=True)
 
 
+def test_pointnav_carries_hidden_state_without_an_autograd_graph(monkeypatch):
+    import torch
+    from nav_bases.vlfm_pointnav import DiscretePointNavPolicy
+
+    monkeypatch.syspath_prepend(str(runtime.SOURCE))
+    policy = DiscretePointNavPolicy().eval()
+    observations = {
+        'depth': torch.zeros(1, 224, 224, 1),
+        'pointgoal_with_gps_compass': torch.tensor([[1., 0.]]),
+    }
+    hidden = torch.zeros(1, policy.net.num_recurrent_layers, 512)
+    action = torch.zeros(1, 1, dtype=torch.long)
+    with torch.enable_grad():
+        for step in range(3):
+            action, hidden = policy.act(observations, hidden, action, torch.tensor([step > 0]), deterministic=True)
+            assert not hidden.requires_grad
+            assert hidden.grad_fn is None
+
+
 def test_depth_only_fills_holes_and_keeps_observed_samples():
     depth = np.full((48, 48), .4, dtype=np.float32)
     depth[20:25, 20:25] = 0
