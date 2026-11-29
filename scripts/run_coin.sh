@@ -27,6 +27,7 @@ set -euo pipefail
 : "${ENABLE_ROOM_LLM_FILTER:=true}"
 : "${ENABLE_INSTANCE_CONFIRMATION:=true}"
 : "${INSTANCE_CONFIRMATION_THRESHOLD:=1}"
+: "${INSTANCE_CONFIRMATION_COUNT_UNIT:=detection}"
 : "${VERIFY_BEFORE_CANDIDATE:=false}"
 : "${INSTANCE_CONFIRMATION_MODE:=positive_match}"
 : "${INSTANCE_VERIFICATION_PROMPT:=match}"
@@ -38,7 +39,6 @@ set -euo pipefail
 : "${VLM:=qwen3.5-flash}"
 # A0 (paper main configuration): false = unconfirmed candidates never become the
 # navigation goal; they are verified only when exploration passes within range.
-: "${ENABLE_CANDIDATE_APPROACH:=true}"
 # Base fixes (E2), all off by default = the original policy.
 # GOAL_REFRESH_AFTER_LOCK: keep running GLIP after a lock and move the goal point to the
 # nearest goal-category box within GOAL_REFRESH_RADIUS_M of it (no model call).
@@ -50,7 +50,7 @@ set -euo pipefail
 # Object-navigation base (--nav-base): psgnav (default, PSG_Nav.py, unchanged) or vlfm
 # (VLFM_Nav.py; start scripts/launch_vlfm_servers.sh first). VLFM ignores the PSG-Nav-only
 # switches (description exploration, relations, group/room filters, base fixes); with
-# instance confirmation on it runs AVS A0 only (--enable-candidate-approach false).
+# use --enable-candidate-approach to select passive verification or active approach.
 : "${NAV_BASE:=psgnav}"
 : "${VLFM_GATE_ONLY:=false}"
 # Rejection ablations (same switches as scripts/run_instance100.sh); none = no/unknown
@@ -105,9 +105,9 @@ Runs with no options: the 100 frozen val_unseen episodes on GPUs 0,1
   --resume           Continue the same timestamp
   --check-only       Run tools/preflight_coin.py and exit
   --nav-base NAME    psgnav (default, PSG_Nav.py) or vlfm (VLFM_Nav.py; needs
-                     scripts/launch_vlfm_servers.sh). vlfm + instance confirmation = AVS A0
-                     and requires --enable-candidate-approach false; with
-                     --enable-instance-confirmation false it is the original VLFM
+                     scripts/launch_vlfm_servers.sh). For VLFM verification, select
+                     --enable-candidate-approach false (verify in passing) or true (approach).
+                     --enable-instance-confirmation false runs original VLFM.
 
 Navigation switches take the same flags as scripts/run_instance100.sh, for example
   --enable-instance-description-for-exploration BOOL   (default: true)
@@ -115,6 +115,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
   --enable-instance-confirmation BOOL                  (default: true)
   --instance-confirmation-mode positive_match|contradiction
   --verify-before-candidate BOOL, --instance-confirmation-threshold N, --rag-mode N
+  --instance-confirmation-count-unit detection|frame  (two-vote VLFM uses frame)
   --enable-object-relations / --enable-group-llm-filter / --enable-room-llm-filter BOOL
   --enable-post-confirmation-contradiction-check / --preserve-positive-evidence-on-recovery BOOL
   --instance-collect-only BOOL, --landmark-comparison-repeats N, --landmark-comparison-workers N
@@ -135,7 +136,7 @@ EOF
 
 switch_flags=" landmark-comparison-repeats landmark-comparison-workers enable-instance-description-for-exploration
   enable-object-relations enable-group-llm-filter enable-room-llm-filter enable-instance-confirmation
-  instance-confirmation-threshold verify-before-candidate instance-confirmation-mode instance-verification-prompt
+  instance-confirmation-threshold instance-confirmation-count-unit verify-before-candidate instance-confirmation-mode instance-verification-prompt
   enable-post-confirmation-contradiction-check preserve-positive-evidence-on-recovery
   instance-collect-only rag-mode vlm enable-candidate-approach goal-refresh-after-lock
   goal-refresh-radius-m depth-valid-fraction-gate instance-rejection-policy instance-rejection-scope
@@ -196,6 +197,11 @@ case "$split" in
   val_seen|val_seen_synonyms|val_unseen) ;;
   *) fail '--split must be val_seen, val_seen_synonyms or val_unseen' ;;
 esac
+if [[ "$NAV_BASE" == vlfm && -z "${ENABLE_CANDIDATE_APPROACH:-}" ]]; then
+  normalize_bool ENABLE_INSTANCE_CONFIRMATION
+  [[ "$ENABLE_INSTANCE_CONFIRMATION" == false ]] || fail 'Select --enable-candidate-approach false or true for VLFM'
+fi
+: "${ENABLE_CANDIDATE_APPROACH:=true}"
 for name in ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER \
     ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION VERIFY_BEFORE_CANDIDATE \
     ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY \
@@ -259,11 +265,7 @@ if [[ "$INSTANCE_COLLECT_ONLY" == true && "$ENABLE_POST_CONFIRMATION_CONTRADICTI
 fi
 case "$NAV_BASE" in
   psgnav) nav_entry=PSG_Nav.py ;;
-  vlfm)
-    nav_entry=VLFM_Nav.py
-    if [[ "$ENABLE_INSTANCE_CONFIRMATION" == true && "$ENABLE_CANDIDATE_APPROACH" != false ]]; then
-      fail 'NAV_BASE=vlfm with instance confirmation runs AVS A0 only: pass --enable-candidate-approach false'
-    fi ;;
+  vlfm) nav_entry=VLFM_Nav.py ;;
   *) fail "NAV_BASE must be psgnav or vlfm, got: $NAV_BASE" ;;
 esac
 case "$VLM" in
@@ -289,7 +291,7 @@ if (( resume )) && [[ -z "$user_timestamp" ]]; then fail '--resume requires --ti
 
 export LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION
 export ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION
-export INSTANCE_CONFIRMATION_THRESHOLD VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT
+export INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT
 export ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY
 export ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM ENABLE_CANDIDATE_APPROACH
 export GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE VLFM_GATE_ONLY
@@ -319,7 +321,7 @@ switch_summary() {
   local name
   for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION \
       ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION \
-      INSTANCE_CONFIRMATION_THRESHOLD VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT \
+      INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT \
       ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY \
       ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM QWEN_MODEL_NAME PSGNAV_MODEL_BACKEND ENABLE_CANDIDATE_APPROACH \
       GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE \
@@ -394,7 +396,7 @@ import hashlib, json, os, subprocess, sys
 git = lambda *a: subprocess.run(['git', *a], capture_output=True, text=True).stdout
 names = ('LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION '
          'ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION '
-         'INSTANCE_CONFIRMATION_THRESHOLD VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE '
+         'INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE '
         'ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY '
          'ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM QWEN_MODEL_NAME PSGNAV_MODEL_BACKEND '
          'INSTANCE_VERIFICATION_PROMPT PSGNAV_API_MAX_TOKENS PSGNAV_API_CACHE_SIZE PSGNAV_EXACT_CACHE '
@@ -435,7 +437,7 @@ sources = ['PSG_Nav.py', 'utils/object_detection.py', 'utils/collection_recorder
            'utils/utils_sg_uq/merge_utils.py', 'utils/utils_fmm/fmm_planner.py']
 if info['nav_base'] == 'vlfm':
     sources += ['VLFM_Nav.py', 'nav_bases/vlfm_agent.py', 'nav_bases/avs_decision.py',
-                'nav_bases/vlfm_pointnav.py', 'utils/coin_geometry.py']
+                'nav_bases/vlfm_pointnav.py', 'nav_bases/vlfm_approach.py', 'utils/coin_geometry.py']
     from nav_bases.vlfm_runtime import UPSTREAM_REVISION
     info['vlfm_commit'] = UPSTREAM_REVISION  # upstream base, not a sibling working tree
     sources += ['nav_bases/vlfm_runtime.py', 'nav_bases/vlfm_server.py', 'nav_bases/vlfm_depth.py']

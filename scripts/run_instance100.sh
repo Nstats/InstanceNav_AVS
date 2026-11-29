@@ -66,7 +66,7 @@ unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 #   qwen3-vl-8b-instruct：走硅基流动，模型名为 Qwen/Qwen3-VL-8B-Instruct，凭据是 SILICONFLOW_API_KEY。
 : "${VLM:=qwen3.5-flash}"  # --vlm
 # 物体导航底座 (--nav-base)：psgnav（默认，运行 PSG_Nav.py，行为不变）或 vlfm（运行 VLFM_Nav.py）。
-#   vlfm 需先启动 scripts/launch_vlfm_servers.sh；支持 A0、B、RA 和按帧两票的 E5。
+#   vlfm 需先启动 scripts/launch_vlfm_servers.sh。
 : "${NAV_BASE:=psgnav}"  # --nav-base
 : "${VLFM_GATE_ONLY:=false}"
 
@@ -141,7 +141,7 @@ Options:
                                     Data collection only: log intended locks, never stop early
                                     Requires positive_match, instance confirmation, no post check
   --nav-base NAME                   psgnav (default, PSG_Nav.py) or vlfm (VLFM_Nav.py; needs
-                                    scripts/launch_vlfm_servers.sh; supports A0, B, RA, E5)
+                                    scripts/launch_vlfm_servers.sh)
   --timestamp NAME                  Result directory id; required again with --resume
   --enable-relative-evidence BOOL   Relative-evidence stopping and candidate comparison (default: false)
   --relative-evidence-calibration PATH

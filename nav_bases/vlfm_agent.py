@@ -25,7 +25,7 @@ ENABLE_INSTANCE_CONFIRMATION=false runs VLFM unchanged (category detection decid
 goal). true adds AVS (nav_bases/avs_decision.py): only a detection the VLM confirms
 from within 4 m may enter the target map. Only detections VLFM itself would keep as
 a target are verified (vlfm_range_ids): VLFM finds the category, AVS decides the instance. A0 explores via VLFM's value map and frontiers;
-InstanceNav B/RA/E5 can temporarily approach candidates before this commit. Nothing here is imported by PSG_Nav.py.
+With candidate approach enabled, a provisional waypoint can guide exploration before commitment.
 """
 import os
 import sys
@@ -372,6 +372,15 @@ class VLFMNavAgent:
                 self.policy.avs = ApproachDecision(self._verify, distance_threshold=self.distance_threshold,
                                                    admission=self.avs_settings['admission'],
                                                    threshold=self.avs_settings['threshold'], log=log_instance_verification)
+            elif self.avs_settings['rejection_policy'] != 'none':
+                from nav_bases.avs_decision import RejectionDecision
+                self.policy.avs = RejectionDecision(self._verify, distance_threshold=self.distance_threshold,
+                                                     rejection_policy=self.avs_settings['rejection_policy'],
+                                                     log=log_instance_verification)
+            elif self.avs_settings['threshold'] == 2:
+                from nav_bases.avs_decision import TwoVoteDecision
+                self.policy.avs = TwoVoteDecision(self._verify, distance_threshold=self.distance_threshold,
+                                                  log=log_instance_verification)
             else:
                 self.policy.avs = AVSDecision(self._verify, distance_threshold=self.distance_threshold,
                                               log=log_instance_verification, gate_only=self.avs_settings['gate_only'])

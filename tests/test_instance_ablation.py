@@ -227,7 +227,8 @@ def test_alias_and_explicit_override_have_identical_effective_command(base):
 
 @pytest.mark.parametrize('options,error', [
     (('RA', '--nav-base', 'vlfm', '--instance-confirmation-threshold', '2'), 'one confirmation for RA'),
-    (('A0', '--nav-base', 'vlfm', '--instance-confirmation-threshold', '2'), 'INSTANCE_CONFIRMATION_THRESHOLD=1'),
+    (('A0', '--nav-base', 'vlfm', '--instance-confirmation-threshold', '2',
+      '--instance-confirmation-count-unit', 'detection'), 'two votes require frame counting'),
     (('A0', '--instance-verification-prompt', 'typo'), 'INSTANCE_VERIFICATION_PROMPT'),
     (('A0', '--instance-confirmation-threshold', '0'), 'positive integer'),
     (('A0', '--nav-base', 'vlfm', '--landmark-comparison-workers', '2'), 'PSG-Nav exploration'),

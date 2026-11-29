@@ -65,27 +65,36 @@ def validate_avs_settings(dataset='instancenav'):
     threshold, admission = instance_confirmation_threshold(), verify_before_candidate_enabled()
     gate_only = env_bool('VLFM_GATE_ONLY', False)
     if gate_only:
-        requirements['VLFM_GATE_ONLY with A0 (confirmation on, no approach, instance scope)'] = (
-            enabled and not summary['candidate_approach'] and summary['scope'] == 'instance')
+        requirements['VLFM_GATE_ONLY with one confirmation, no rejection, no approach, instance scope'] = (
+            enabled and not summary['candidate_approach'] and summary['scope'] == 'instance'
+            and threshold == 1 and summary['rejection_policy'] == 'none')
     if enabled:
         approach = summary['candidate_approach']
         requirements.update({
             'INSTANCE_CONFIRMATION_MODE=positive_match': instance_confirmation_mode() == 'positive_match',
-            'INSTANCE_REJECTION_POLICY=none': summary['rejection_policy'] == 'none',
             'ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK=false': not post_confirmation_contradiction_check_enabled(),
             'PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY=false': not preserve_positive_evidence_on_recovery_enabled(),
         })
         if approach:
             requirements.update({
-                'InstanceNav for candidate approach': dataset == 'instancenav',
+                'candidate approach on InstanceNav or single-vote approach on CoIN':
+                    dataset == 'instancenav' or (dataset == 'coin' and threshold == 1 and not admission),
+                'INSTANCE_REJECTION_POLICY=none with approach': summary['rejection_policy'] == 'none',
                 'INSTANCE_VERIFICATION_SCOPE=instance': summary['scope'] == 'instance',
                 'INSTANCE_CONFIRMATION_THRESHOLD=1 or 2': threshold in (1, 2),
                 'one confirmation for RA': not admission or threshold == 1,
                 'INSTANCE_CONFIRMATION_COUNT_UNIT=frame for E5': threshold == 1 or summary['count_unit'] == 'frame',
             })
         else:
-            requirements.update({'INSTANCE_CONFIRMATION_THRESHOLD=1': threshold == 1,
-                                 'VERIFY_BEFORE_CANDIDATE=false': not admission})
+            requirements.update({
+                'VERIFY_BEFORE_CANDIDATE=false': not admission,
+                'INSTANCE_CONFIRMATION_THRESHOLD=1 or 2': threshold in (1, 2),
+                'two votes require frame counting, instance scope and no rejection': threshold == 1 or (
+                    summary['count_unit'] == 'frame' and summary['scope'] == 'instance'
+                    and summary['rejection_policy'] == 'none'),
+                'rejection requires episode and instance scope': summary['rejection_policy'] == 'none' or (
+                    summary['rejection_scope'] == 'episode' and summary['scope'] == 'instance'),
+            })
     problems = [rule for rule, ok in requirements.items() if not ok]
     if problems:
         raise ValueError('NAV_BASE=vlfm requires ' + '; '.join(problems))

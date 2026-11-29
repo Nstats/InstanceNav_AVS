@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from nav_bases.avs_decision import AVSDecision, Proposal  # noqa: E402
+from nav_bases.avs_decision import AVSDecision, Proposal, RejectionDecision, TwoVoteDecision  # noqa: E402
 
 
 def cloud(x, y, n=50):
@@ -79,6 +79,63 @@ def test_unusable_proposals_are_skipped():
     avs = AVSDecision(verify)
     assert avs.select([Proposal([0, 0, 1, 1], None, 0.5)], None) == []
     verify.assert_not_called()
+
+
+@pytest.mark.parametrize('policy, blocked', [('no', [0]), ('non_yes', [0, 1])])
+def test_passive_rejection_filters_only_matching_geometry_until_episode_reset(policy, blocked):
+    first = [Proposal([i, 0, i + 1, 1], cloud(2 * i, 0), 2) for i in range(3)]
+    later = [Proposal(p.box, p.cloud + [0.15, 0, 0, 0], 2.1) for p in first]
+    verify = mock.Mock(side_effect=[['no', 'unknown'], ['yes'] * (3 - len(blocked)), ['yes']])
+    decision = RejectionDecision(verify, rejection_policy=policy)
+    assert decision.select(first[:2], None, {'step': 1}) == []
+    assert decision.select([later[0]], None, {'step': 2}) == []
+    expected = [i for i in range(3) if i not in blocked]
+    assert decision.select(later, None, {'step': 3}) == expected
+    assert verify.call_args.args[2]['box_indices'] == expected
+    decision.withdraw('target_map_cleared')
+    assert decision.select([first[0]], None, {'step': 4}) == []
+    assert verify.call_count == 2
+    assert getattr(decision, 'approach_goal', None) is None
+    decision.reset()
+    assert decision.select([first[0]], None, {'step': 1}) == [0]
+
+
+def test_passive_two_votes_require_distinct_near_steps_on_the_same_candidate():
+    first = Proposal([0, 0, 1, 1], cloud(1, 0), 2)
+    later = Proposal(first.box, cloud(1.4, 0), 2.4)
+    other = Proposal([2, 0, 3, 1], cloud(4, 0), 2)
+    far = Proposal(first.box, first.cloud, 4.0)
+    verify = mock.Mock(side_effect=[['yes', 'yes'], ['yes'], ['unknown', 'yes'], ['yes'], ['yes'], ['yes']])
+    decision = TwoVoteDecision(verify)
+    assert decision.select([far], None, {'step': 0}) == []
+    assert decision.select([first, first], None, {'step': 1}) == []
+    assert decision.select([first], None, {'step': 1}) == []
+    assert len(decision.first_votes) == 1
+    assert decision.select([later, other], None, {'step': 2}) == []
+    assert getattr(decision, 'approach_goal', None) is None
+    assert decision.select([later], None, {'step': 5}) == [0]
+    decision.withdraw('target_map_cleared')
+    assert decision.select([later], None, {'step': 6}) == []
+    decision.reset()
+    assert decision.select([later], None, {'step': 10}) == []
+    assert verify.call_count == 6
+
+
+def test_nearby_yes_cannot_take_a_better_matching_negative_candidates_vote():
+    old = Proposal([0, 0, 1, 1], cloud(1, 0), 2)
+    neighbour = Proposal([2, 0, 3, 1], cloud(1.4, 0), 2)
+    decision = TwoVoteDecision(mock.Mock(side_effect=[['yes'], ['yes', 'no'], ['yes']]))
+    assert decision.select([old], None, {'step': 1}) == []
+    assert decision.select([neighbour, old], None, {'step': 2}) == []
+    assert decision.select([neighbour], None, {'step': 3}) == [0]
+
+
+def test_new_rejection_does_not_cancel_a_separately_boxed_yes_in_the_same_batch():
+    no = Proposal([0, 0, 1, 1], cloud(2, 0), 2)
+    yes = Proposal([2, 0, 3, 1], cloud(2.3, 0), 2)
+    decision = RejectionDecision(mock.Mock(return_value=['no', 'yes']), rejection_policy='non_yes')
+    assert decision.select([no, yes], None, {'step': 1}) == [1]
+    assert decision.select([no, yes], None, {'step': 2}) == [1]
 
 
 @pytest.mark.parametrize('case', ['no_target', 'move', 'pointnav_stop', 'reached', 'stuck', 'frontier_stop'])
@@ -191,12 +248,19 @@ def test_instancenav_targets_map_to_vlfm_classes():
     ({'ENABLE_CANDIDATE_APPROACH': 'true', 'INSTANCE_CONFIRMATION_THRESHOLD': '2',
       'INSTANCE_CONFIRMATION_COUNT_UNIT': 'detection'}, False),
     ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_CONFIRMATION_THRESHOLD': '2'}, False),
-    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no'}, False),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_CONFIRMATION_THRESHOLD': '2',
+      'INSTANCE_CONFIRMATION_COUNT_UNIT': 'frame'}, True),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no'}, True),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'non_yes'}, True),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no', 'VLFM_GATE_ONLY': 'true'}, False),
+    ({'ENABLE_CANDIDATE_APPROACH': 'true', 'INSTANCE_REJECTION_POLICY': 'no'}, False),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no',
+      'INSTANCE_CONFIRMATION_THRESHOLD': '2', 'INSTANCE_CONFIRMATION_COUNT_UNIT': 'frame'}, False),
 ])
 def test_vlfm_avs_supported_settings(env, ok):
     from nav_bases.vlfm_agent import validate_avs_settings
     keys = ['ENABLE_INSTANCE_CONFIRMATION', 'ENABLE_CANDIDATE_APPROACH', 'INSTANCE_CONFIRMATION_THRESHOLD',
-            'INSTANCE_REJECTION_POLICY', 'VERIFY_BEFORE_CANDIDATE']
+            'INSTANCE_REJECTION_POLICY', 'VERIFY_BEFORE_CANDIDATE', 'VLFM_GATE_ONLY', 'INSTANCE_CONFIRMATION_COUNT_UNIT']
     clean = {k: v for k, v in os.environ.items() if k not in keys}
     with mock.patch.dict(os.environ, {**clean, 'VERIFY_BEFORE_CANDIDATE': 'false', **env}, clear=True):
         if ok:
@@ -285,7 +349,7 @@ def test_coin_launcher_runs_vlfm_variants(tmp_path):
 
 @pytest.mark.parametrize('options,message', [
     (['--nav-base', 'sgnav'], 'NAV_BASE must be psgnav or vlfm'),
-    (['--nav-base', 'vlfm'], 'AVS A0 only'),  # CoIN defaults keep candidate approach on
+    (['--nav-base', 'vlfm'], 'Select --enable-candidate-approach'),  # Require an explicit VLFM approach mode.
 ])
 def test_coin_launcher_rejects_bad_vlfm_settings(tmp_path, options, message):
     result, base = _coin_launcher(tmp_path, 'scripts/run_coin.sh', *options)

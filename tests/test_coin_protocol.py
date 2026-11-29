@@ -178,6 +178,8 @@ COIN_ONLY = {'COIN_SPLIT', 'COIN_SUBSET', 'COIN_SEED',
              'GOAL_REFRESH_AFTER_LOCK', 'GOAL_REFRESH_RADIUS_M', 'DEPTH_VALID_FRACTION_GATE'}
 # Only CoIN returns to the A policy; InstanceNav keeps its current defaults.
 INTENDED_DIFFERENCES = {
+    # Preserve CoIN's historical Python default. The new two-vote run explicitly selects frame.
+    'INSTANCE_CONFIRMATION_COUNT_UNIT': ('detection', 'frame'),
     'ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION': ('true', 'false'),
     'INSTANCE_VERIFICATION_PROMPT': ('match', 'match_strict_no'),
 }

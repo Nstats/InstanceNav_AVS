@@ -54,11 +54,21 @@ class AVSDecision:
             self._log('vlfm_commit_withdrawn', context=context, reason=reason)
         self.committed = []
 
+    def _committed_distance(self, cloud):
+        tree = _cloud_tree(np.concatenate([c[:, :2] for c in self.committed], axis=0))
+        return _cloud_distance(tree, cloud, self.same_instance_m)
+
     def _same_instance(self, cloud):
-        from scipy.spatial import cKDTree
-        tree = cKDTree(np.concatenate([c[:, :2] for c in self.committed], axis=0))
-        distances, _ = tree.query(cloud[:, :2], k=1, distance_upper_bound=self.same_instance_m)
-        return bool(np.isfinite(distances).any())
+        return bool(np.isfinite(self._committed_distance(cloud)))
+
+    def _answers(self, proposals, indices, rgb, context):
+        self.verification_calls += 1
+        return self._verify(rgb, [list(map(float, proposals[i].box)) for i in indices],
+                            {**(context or {}), 'stage': 'goal_confirmation', 'box_indices': indices})
+
+    def _confirm(self, proposals, indices, rgb, context):
+        answers = self._answers(proposals, indices, rgb, context)
+        return [i for i, answer in zip(indices, answers) if answer == 'yes']
 
     def select(self, proposals: Sequence[Proposal], rgb, context=None) -> List[int]:
         """Indices of the proposals that may enter the target map in this frame."""
@@ -70,15 +80,112 @@ class AVSDecision:
         eligible = [i for i in usable if proposals[i].distance < self.distance_threshold]
         if not eligible:
             return []
-        accepted = eligible
-        if not self.gate_only:
-            self.verification_calls += 1
-            matches = self._verify(rgb, [list(map(float, proposals[i].box)) for i in eligible],
-                                   {**(context or {}), 'stage': 'goal_confirmation', 'box_indices': eligible})
-            accepted = [i for i, answer in zip(eligible, matches) if answer == 'yes']
+        accepted = eligible if self.gate_only else self._confirm(proposals, eligible, rgb, context)
         if accepted:
             self.committed = [proposals[i].cloud for i in accepted]
             self.commit_count += 1
             self._log('vlfm_commit', context=context, box_indices=accepted,
                       distances_m=[round(float(proposals[i].distance), 3) for i in accepted])
+        return accepted
+
+
+def _cloud_tree(cloud):
+    from scipy.spatial import cKDTree
+    return cKDTree(cloud[:, :2])
+
+
+def _cloud_distance(tree, cloud, radius):
+    distances, _ = tree.query(cloud[:, :2], k=1, distance_upper_bound=radius)
+    return float(distances.min())
+
+
+class RejectionDecision(AVSDecision):
+    """Keep rejected geometry until episode reset, including across map withdrawals."""
+
+    def __init__(self, verify, *, rejection_policy, **kwargs):
+        if rejection_policy not in ('no', 'non_yes'):
+            raise ValueError('Expected no or non_yes rejection policy')
+        self.rejection_policy = rejection_policy
+        super().__init__(verify, **kwargs)
+
+    def reset(self):
+        super().reset()
+        self.rejected = []
+
+    def _excluded(self, cloud):
+        return any(np.isfinite(_cloud_distance(tree, cloud, self.same_instance_m)) for tree in self.rejected)
+
+    def _same_instance(self, cloud):
+        # If two close instances got different verdicts in the same frame,
+        # refine the accepted one only when its recorded geometry is closer.
+        accepted = self._committed_distance(cloud)
+        return np.isfinite(accepted) and all(
+            accepted < _cloud_distance(tree, cloud, self.same_instance_m) for tree in self.rejected)
+
+    def _confirm(self, proposals, indices, rgb, context):
+        kept = [i for i in indices if not self._excluded(proposals[i].cloud)]
+        if not kept:
+            return []
+        answers = self._answers(proposals, kept, rgb, context)
+        positives = []
+        for i, answer in zip(kept, answers):
+            if answer == 'yes':
+                positives.append(i)
+            elif answer == 'no' or self.rejection_policy == 'non_yes':
+                self.rejected.append(_cloud_tree(proposals[i].cloud))
+                self._log('vlfm_candidate_excluded', context=context, box_index=i, answer=answer)
+        # Each current box gets its own verdict. A newly rejected neighbour
+        # affects future observations, not a different yes box in this batch.
+        return positives
+
+
+class TwoVoteDecision(AVSDecision):
+    """A first yes is evidence only. A later step must verify the same geometry."""
+
+    def reset(self):
+        super().reset()
+        self.first_votes = []
+
+    def withdraw(self, reason, context=None):
+        super().withdraw(reason, context)
+        self.first_votes.clear()
+
+    def _match_first_votes(self, proposals, indices):
+        # Associate all visible eligible boxes before reading answers: a nearby
+        # positive must not take the first vote of a better-matching negative.
+        pairs = []
+        for track, (_, tree) in enumerate(self.first_votes):
+            for i in indices:
+                distance = _cloud_distance(tree, proposals[i].cloud, self.same_instance_m)
+                if np.isfinite(distance):
+                    pairs.append((distance, i, track))
+        matched, used = {}, set()
+        for _, i, track in sorted(pairs):
+            if i not in matched and track not in used:
+                matched[i] = track
+                used.add(track)
+        return matched
+
+    def _confirm(self, proposals, indices, rgb, context):
+        step = context['step']
+        # Duplicate detections of one box must share the same first vote.
+        boxes = {i: tuple(proposals[i].box) for i in indices}
+        representatives = {box: i for i, box in boxes.items()}
+        matched = self._match_first_votes(proposals, representatives.values())
+        tracks = {boxes[i]: track for i, track in matched.items()}
+        answers = self._answers(proposals, indices, rgb, context)
+        accepted = []
+        for i, answer in zip(indices, answers):
+            track = tracks.get(boxes[i])
+            previous_step = None
+            if track is not None:
+                previous_step = self.first_votes[track][0]
+                if answer == 'yes' and step > previous_step:
+                    accepted.append(i)
+            elif answer == 'yes':
+                track = len(self.first_votes)
+                self.first_votes.append((step, _cloud_tree(proposals[i].cloud)))
+                tracks[boxes[i]] = track
+            self._log('vlfm_vote_observation', context=context, box_index=i, answer=answer,
+                      track_id=track, first_yes_step=previous_step, confirmed=i in accepted)
         return accepted
