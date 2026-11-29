@@ -78,6 +78,7 @@ passthrough=()
 user_timestamp=""
 gpu_list=""
 shared_gpu=""
+worker_devices=""
 worker_gpu=""
 work_queue=""
 resume=0
@@ -160,6 +161,7 @@ Options:
                                     one process, claims the next unfinished task, and
                                     writes its own log
   --two-workers-on-gpu N            Run two queue workers on physical GPU N.
+  --worker-devices A,B,...          Physical GPU for each queue slot (IDs may repeat).
   --full                            Use all 1,000 official val tasks (default: fixed 100)
   --check-only                      Validate inputs without navigation
   -h, --help                        Show this help
@@ -339,6 +341,11 @@ while (( $# > 0 )); do
       gpu_list="$2"
       shift 2
       ;;
+    --worker-devices)
+      require_option_value "$1" "${2:-}"
+      worker_devices="$2"
+      shift 2
+      ;;
     --two-workers-on-gpu)
       require_option_value "$1" "${2:-}"
       shared_gpu="$2"
@@ -443,20 +450,8 @@ if [[ "$INSTANCE_COLLECT_ONLY" == true && "$ENABLE_POST_CONFIRMATION_CONTRADICTI
   exit 2
 fi
 # Apply the default only to the launcher, never to its single-GPU workers.
-if [[ -n "$shared_gpu" ]]; then
-  if [[ ! "$shared_gpu" =~ ^[0-9]+$ || -n "$gpu_list$worker_gpu" ]]; then
-    echo '--two-workers-on-gpu expects one GPU and cannot be combined with other GPU flags' >&2
-    exit 2
-  fi
-  gpu_list=0,1  # Queue slots; both workers use the same CUDA device.
-fi
-if [[ -z "${gpu_list}" && -z "${worker_gpu}" ]]; then
-  gpu_list="0,1"
-fi
-if [[ -n "${gpu_list}" && -n "${worker_gpu}" ]]; then
-  echo '--gpus cannot be combined with --worker-gpu' >&2
-  exit 2
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
+configure_queue_workers "$worker_gpu"
 if [[ -n "${worker_gpu}" ]]; then
   if [[ -z "${work_queue}" || -z "${user_timestamp}" ]]; then
     echo '--worker-gpu requires --work-queue and --timestamp' >&2
@@ -467,18 +462,6 @@ if [[ -n "${worker_gpu}" ]]; then
     exit 2
   fi
 fi
-if [[ -n "${gpu_list}" ]]; then
-  if ! [[ "${gpu_list}" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
-    echo '--gpus expects one or more ids such as 0 or 0,1' >&2
-    exit 2
-  fi
-  IFS=',' read -r -a _gpu_ids <<<"${gpu_list}"
-  if (( $(printf '%s\n' "${_gpu_ids[@]}" | sort -u | wc -l) != ${#_gpu_ids[@]} )); then
-    echo '--gpus ids must differ' >&2
-    exit 2
-  fi
-fi
-
 export LANDMARK_COMPARISON_REPEATS
 export LANDMARK_COMPARISON_WORKERS
 export ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION
@@ -625,6 +608,9 @@ run_worker() {
   {
     echo "GPU: ${worker_gpu}"
     echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES}"
+    if [[ "$NAV_BASE" == vlfm ]]; then
+      echo "VLFM ports (GroundingDINO, BLIP2ITM, SAM, YOLOv7): ${GROUNDING_DINO_PORT:-12181},${BLIP2ITM_PORT:-12182},${SAM_PORT:-12183},${YOLOV7_PORT:-12184}"
+    fi
     echo "LANDMARK_COMPARISON_REPEATS: ${LANDMARK_COMPARISON_REPEATS}"
     echo "LANDMARK_COMPARISON_WORKERS: ${LANDMARK_COMPARISON_WORKERS}"
     echo "ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION: ${ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION}"
@@ -693,13 +679,11 @@ run_worker() {
   exit "${exit_status}"
 }
 
-# One worker per listed GPU (one or more). Every worker claims tasks from the same
-# queue, so a single-GPU run has the same task order, logs and merged results.
+# All queue slots claim unfinished tasks from the same schedule.
 run_dual() {
-  local results_root queue started watch_pid gpu index existing=0
+  local results_root queue started watch_pid gpu existing=0
   local merge_status=0 preflight_status=0 failed=0
-  local -a worker_common gpu_ids
-  IFS=',' read -r -a gpu_ids <<<"${gpu_list}"
+  local -a worker_common
   if [[ -n "${user_timestamp}" ]]; then
     run_timestamp="${user_timestamp}"
   else
@@ -708,10 +692,10 @@ run_dual() {
   results_root="$PWD/data/results_instancenav_${run_timestamp}"
   queue="${results_root}/schedule.json"
   mkdir -p outputs "${results_root}"
-  if [[ -n "$shared_gpu" ]]; then
-    echo "Physical GPU: $shared_gpu (workers 0 and 1)"
+  if [[ -n "$worker_devices" ]]; then
+    echo "Physical GPUs by queue slot: $worker_devices"
   else
-    echo "GPUs: ${gpu_ids[*]} (${#gpu_ids[@]} worker(s))"
+    echo "GPUs: ${queue_slots[*]} (${#queue_slots[@]} worker(s))"
   fi
   echo "Timestamp: ${run_timestamp}"
   echo "LANDMARK_COMPARISON_REPEATS: ${LANDMARK_COMPARISON_REPEATS}"
@@ -741,7 +725,7 @@ run_dual() {
   echo "VLM: ${VLM}"
   echo "QWEN_MODEL_NAME: ${QWEN_MODEL_NAME}"
   echo "PSGNAV_MODEL_BACKEND: ${PSGNAV_MODEL_BACKEND}"
-  for gpu in "${gpu_ids[@]}"; do
+  for gpu in "${queue_slots[@]}"; do
     echo "Log gpu${gpu}: $PWD/outputs/${log_prefix}_${run_timestamp}_gpu${gpu}.log"
   done
   echo "Results: ${results_root}/"
@@ -790,40 +774,8 @@ run_dual() {
     worker_common+=(--resume)
   fi
   set +e
-  worker_pids=()
-  declare -A worker_gpu_of=() worker_status=()
-  trap '(( ${#worker_pids[@]} )) && kill "${worker_pids[@]}" 2>/dev/null || true' INT TERM
-  for gpu in "${gpu_ids[@]}"; do
-    CUDA_VISIBLE_DEVICES="${shared_gpu:-$gpu}" bash "${script_path}" --worker-gpu "${gpu}" "${worker_common[@]}" &
-    worker_pids+=($!)
-    worker_gpu_of[$!]="${gpu}"
-  done
-  # Observe whichever worker exits first. A fatal model/format error must stop
-  # this run, whichever worker it comes from.
-  local -a running=("${worker_pids[@]}") still
-  local finished_pid code
-  while (( ${#running[@]} )); do
-    finished_pid=""
-    wait -n -p finished_pid "${running[@]}"
-    code=$?
-    [[ -z "${finished_pid}" ]] && break
-    worker_status[${worker_gpu_of[${finished_pid}]}]="${code}"
-    still=()
-    for index in "${running[@]}"; do
-      if [[ "${index}" != "${finished_pid}" ]]; then
-        still+=("${index}")
-      fi
-    done
-    running=("${still[@]}")
-    if (( code != 0 && ! failed )); then
-      failed=1
-      if (( ${#running[@]} )); then
-        echo 'A worker failed; stopping the other workers of this evaluation. See the GPU logs for the error.' >&2
-        kill "${running[@]}" 2>/dev/null || true
-      fi
-    fi
-  done
-  trap - INT TERM
+  run_queue_workers "$script_path" "${worker_common[@]}"
+  failed=$?
   set -e
   "$psgnav_python" tools/eval_schedule.py stop-watch --schedule "${queue}" || true
   wait "${watch_pid}" || true
@@ -832,13 +784,8 @@ run_dual() {
     --results-root "${results_root}" --gpus "${gpu_list}" --total "$total"
   merge_status=$?
   set -e
-  failed=0
-  for gpu in "${gpu_ids[@]}"; do
-    echo "gpu${gpu} exit ${worker_status[${gpu}]:-unknown}"
-    [[ "${worker_status[${gpu}]:-1}" == 0 ]] || failed=1
-  done
   echo "merge exit ${merge_status}"
-  for gpu in "${gpu_ids[@]}"; do
+  for gpu in "${queue_slots[@]}"; do
     echo "Log gpu${gpu}: $PWD/outputs/${log_prefix}_${run_timestamp}_gpu${gpu}.log"
   done
   if (( failed || merge_status != 0 )); then

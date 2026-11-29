@@ -193,8 +193,8 @@ def resume_single_to_queue(config, queue):
     prior = json.loads((root / 'run_info.json').read_text())
     if prior['mode'] != 'single' or prior['split'] != config.DATASET.SPLIT:
         raise ValueError('Expected single-process CoIN results from the selected split')
-    if (root / 'gpu1' / 'results.txt').exists():
-        raise ValueError('Unexpected worker 1 results without their original schedule')
+    if any(p.parent.name != 'gpu0' for p in root.glob('gpu[0-9]*/results.txt')):
+        raise ValueError('Unexpected worker results without their original schedule')
     dataset = habitat.make_dataset(config.DATASET.TYPE, config=config.DATASET)
     options = {k.lower(): v for k, v in config.ENVIRONMENT.ITERATOR_OPTIONS.items()}
     episodes = dataset.get_episode_iterator(seed=config.SEED, **options)

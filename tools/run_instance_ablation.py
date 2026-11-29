@@ -127,7 +127,7 @@ def settings(experiment, vlm=COMMON['VLM'], nav_base='psgnav', overrides=None):
     return resolved
 
 
-def launch_command(resolved, gpus, timestamp=None, resume=False, *, full=False, two_workers=False):
+def launch_command(resolved, gpus, timestamp=None, resume=False, *, full=False, two_workers=False, worker_devices=None):
     cmd = ['bash', str(ROOT / 'scripts/run_instance100.sh')]
     for key, value in resolved.items():
         cmd.extend([flag(key), value])
@@ -135,7 +135,10 @@ def launch_command(resolved, gpus, timestamp=None, resume=False, *, full=False, 
         cmd.extend(['--nav-base', 'psgnav'])
     if full:
         cmd.append('--full')
-    cmd.extend(['--two-workers-on-gpu' if two_workers else '--gpus', gpus])
+    if worker_devices is not None:
+        cmd.extend(['--worker-devices', worker_devices])
+    else:
+        cmd.extend(['--two-workers-on-gpu' if two_workers else '--gpus', gpus])
     if timestamp:
         cmd.extend(['--timestamp', timestamp])
     if resume:
@@ -241,6 +244,8 @@ def archive_run(args, resolved, cmd, directory, inventory):
     identity.update({'source_digest': digest, 'core_digest': core, 'python': python, 'gpus': args.gpus})
     if getattr(args, 'two_workers_on_gpu', None) is not None:
         identity['worker_devices'] = {slot: int(args.two_workers_on_gpu) for slot in ('0', '1')}
+    if getattr(args, 'worker_devices', None) is not None:
+        identity['worker_devices'] = {str(slot): int(gpu) for slot, gpu in enumerate(args.worker_devices.split(','))}
     with tarfile.open(directory / 'source.tar.gz', 'w:gz') as archive:
         for name in paths:
             archive.add(ROOT / name, arcname=name, recursive=False)
@@ -258,6 +263,7 @@ def main():
     parser.add_argument('--full', action='store_true', help='run the full official val split instead of the frozen 100')
     devices = parser.add_mutually_exclusive_group()
     devices.add_argument('--gpus', default='0,1')
+    devices.add_argument('--worker-devices', metavar='A,B,...', help='physical GPU per queue slot; IDs may repeat')
     devices.add_argument('--two-workers-on-gpu', metavar='N', help='two queue workers sharing physical GPU N')
     parser.add_argument('--timestamp')
     parser.add_argument('--suite', default='avs5_20261110')
@@ -283,6 +289,10 @@ def main():
         if not re.fullmatch(r'[0-9]+', args.two_workers_on_gpu):
             parser.error('--two-workers-on-gpu expects a non-negative GPU index')
         args.gpus = args.two_workers_on_gpu
+    if args.worker_devices is not None:
+        if not re.fullmatch(r'[0-9]+(,[0-9]+)*', args.worker_devices):
+            parser.error('--worker-devices expects a list of physical GPU IDs')
+        args.gpus = ','.join(dict.fromkeys(args.worker_devices.split(',')))
     gpu_ids = args.gpus.split(',')
     if not re.fullmatch(r'\d+(,\d+)*', args.gpus) or len(set(gpu_ids)) != len(gpu_ids):
         parser.error('--gpus requires one or more distinct IDs, e.g. 0 or 0,1')
@@ -291,7 +301,7 @@ def main():
     overrides = {key: getattr(args, key) for key in switches if getattr(args, key) is not None}
     resolved = settings(args.experiment, args.vlm, args.nav_base, overrides)
     cmd = launch_command(resolved, args.gpus, args.timestamp, args.resume, full=args.full,
-                         two_workers=args.two_workers_on_gpu is not None)
+                         two_workers=args.two_workers_on_gpu is not None, worker_devices=args.worker_devices)
     env = {**os.environ, 'VLFM_GATE_ONLY': 'false', **resolved, 'PSGNAV_PYTHON': sys.executable,
            'NAV_BASE': args.nav_base, 'INSTANCE_ABLATION_ID': args.experiment}
     for legacy in ('ENABLE_CONTRADICTION_CHECK', 'ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL'):

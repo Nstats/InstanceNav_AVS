@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# RTX 5070：CoIN val_unseen 全集，感知服务和导航共用 GPU 0。
+# RTX 5070 Ti（16 GB）：CoIN val_unseen 全集，一套感知服务和三个测评进程共用 GPU 0。
 cd "$(dirname "$0")/.." || exit 1
-bash scripts/launch_vlfm_servers.sh --gpu 0 --session vlfm_5070 || exit $?
+# 旧脚本启动的服务仍占用相同端口时，沿用原会话。
+session=vlfm_5070ti
+if [[ ! -f "outputs/vlfm_servers/$session/state.json" && -f outputs/vlfm_servers/vlfm_5070/state.json ]]; then
+  session=vlfm_5070
+fi
+bash scripts/launch_vlfm_servers.sh --gpu 0 --session "$session" || exit $?
 
-# 单卡测评按已写入的逐题结果续跑。
+# 有队列时续跑队列；首次切换到三进程时导入单进程已完成的题目。
 coin_resume() {
-  if [[ -f "data/results_coin_$1/experiment_0/results.txt" ]]; then
+  local root="data/results_coin_$1"
+  if [[ -f "$root/schedule.json" || -f "$root/experiment_0/results.txt" ]]; then
     echo --resume
   fi
 }
@@ -15,7 +21,7 @@ status=0
 run=coin_val_unseen_full_vlfm_A0E3_8b_r1
 INSTANCE_ABLATION_ID=A0E3 bash scripts/run_coin_e0.sh \
   --split val_unseen --full \
-  --gpu 0 \
+  --worker-devices 0,0,0 \
   --nav-base vlfm \
   --vlm qwen3-vl-8b-instruct \
   --instance-verification-prompt match_visible_evidence \
@@ -26,7 +32,7 @@ INSTANCE_ABLATION_ID=A0E3 bash scripts/run_coin_e0.sh \
 run=coin_val_unseen_full_vlfm_A0E4_8b_r1
 INSTANCE_ABLATION_ID=A0E4 bash scripts/run_coin_e0.sh \
   --split val_unseen --full \
-  --gpu 0 \
+  --worker-devices 0,0,0 \
   --nav-base vlfm \
   --vlm qwen3-vl-8b-instruct \
   --instance-verification-prompt match_visible_evidence \
@@ -37,7 +43,7 @@ INSTANCE_ABLATION_ID=A0E4 bash scripts/run_coin_e0.sh \
 run=coin_val_unseen_full_vlfm_A0E5_8b_r1
 INSTANCE_ABLATION_ID=A0E5 bash scripts/run_coin_e0.sh \
   --split val_unseen --full \
-  --gpu 0 \
+  --worker-devices 0,0,0 \
   --nav-base vlfm \
   --vlm qwen3-vl-8b-instruct \
   --instance-verification-prompt match_visible_evidence \

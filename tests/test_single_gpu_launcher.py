@@ -21,6 +21,8 @@ if args == ['-']:
     sys.stdin.read()
 elif '-c' in args:
     print(time.time())
+elif '--count-only' in args:
+    print(459)
 elif 'PSG_Nav.py' in args:
     gpu = args[args.index('--worker-gpu') + 1]
     sys.exit(int(os.environ.get('TEST_EXIT_' + gpu, '0')))
@@ -32,10 +34,11 @@ elif 'stop-watch' in args:
 '''
 
 
-def launch(tmp_path, gpus, *options, **extra):
-    script = tmp_path / 'scripts/run_instance100.sh'
+def launch(tmp_path, gpus, *options, launcher='run_instance100.sh', **extra):
+    script = tmp_path / 'scripts' / launcher
     script.parent.mkdir(exist_ok=True)
-    script.write_text((ROOT / 'scripts/run_instance100.sh').read_text())
+    script.write_text((ROOT / 'scripts' / launcher).read_text())
+    (script.parent / 'eval_workers.sh').symlink_to(ROOT / 'scripts/eval_workers.sh')
     fake = tmp_path / 'python'
     fake.write_text(f'#!{sys.executable}\n' + FAKE)
     fake.chmod(0o755)
@@ -75,6 +78,41 @@ def test_shared_gpu_workers_have_distinct_slots_and_the_same_device(tmp_path):
     workers = [line.split() for line in calls if 'PSG_Nav.py' in line]
     assert sorted((w[0], w[w.index('--worker-gpu') + 1]) for w in workers) == [('0', '0'), ('0', '1')]
     assert any(' merge ' in line and '--gpus 0,1' in line for line in calls)
+
+
+def test_instance_workers_route_to_their_own_vlfm_servers(tmp_path):
+    from tools.run_instance_ablation import launch_command, settings
+
+    devices = '0,0,0,1,1,1,1,1'
+    cmd = launch_command(settings('A0E3', nav_base='vlfm'), '0,1', full=True, worker_devices=devices)
+    code, out, err, calls = launch(tmp_path, None, *cmd[2:], VLFM_PORTS_GPU_0='12181,12182,12183,12184',
+                                   VLFM_PORTS_GPU_1='12281,12282,12283,12284')
+    assert code == 0, out + err
+    workers = [line.split() for line in calls if 'VLFM_Nav.py' in line]
+    assert sorted((w[w.index('--worker-gpu') + 1], w[0]) for w in workers) == [
+        (str(slot), gpu) for slot, gpu in enumerate(devices.split(','))]
+    for slot, gpu in enumerate(devices.split(',')):
+        log = (tmp_path / f'outputs/instancenav_val_full_test_gpu{slot}.log').read_text()
+        ports = '12181,12182,12183,12184' if gpu == '0' else '12281,12282,12283,12284'
+        assert f'CUDA_VISIBLE_DEVICES: {gpu}' in log and ports in log
+    assert any(' merge ' in line and '--gpus 0,1,2,3,4,5,6,7' in line for line in calls)
+
+
+@pytest.mark.parametrize('previous_file,operation', [('experiment_0/results.txt', '--resume-single-to-queue'),
+                                                    ('schedule.json', 'requeue')])
+def test_coin_resumes_three_distinct_slots_on_one_gpu(tmp_path, previous_file, operation):
+    prior = tmp_path / 'data/results_coin_test' / previous_file
+    prior.parent.mkdir(parents=True)
+    prior.touch()
+    code, out, err, calls = launch(tmp_path, None, '--worker-devices', '0,0,0', '--full', '--resume',
+                                   '--nav-base', 'vlfm', '--enable-candidate-approach', 'false', launcher='run_coin.sh')
+    assert code == 0, out + err
+    assert any(operation in line for line in calls)
+    workers = [line.split() for line in calls if 'VLFM_Nav.py' in line]
+    assert sorted((w[w.index('--worker-gpu') + 1], w[0]) for w in workers) == [
+        ('0', '0'), ('1', '0'), ('2', '0')]
+    assert all('--resume' in w for w in workers)
+    assert any(' merge ' in line and '--gpus 0,1,2 --total 459' in line for line in calls)
 
 
 def test_full_val_propagates_to_both_workers_and_merge(tmp_path):

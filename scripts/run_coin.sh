@@ -77,6 +77,7 @@ config="configs/coin_contextnav.yaml"
 gpu_list=""
 single_gpu=""
 shared_gpu=""
+worker_devices=""
 worker_gpu=""
 work_queue=""
 user_timestamp=""
@@ -103,6 +104,7 @@ Runs with no options: the 100 frozen val_unseen episodes on GPUs 0,1
   --gpus A,B         Two workers sharing one task queue (default: 0,1)
   --gpu N            One sequential process on GPU N (smoke runs)
   --two-workers-on-gpu N  Two queue workers sharing physical GPU N
+  --worker-devices A,B,...  Physical GPU for each queue slot (IDs may repeat)
   --timestamp NAME   Result id (default: <split>_<date>_<pid>); required again with --resume
   --resume           Continue the same timestamp
   --check-only       Run tools/preflight_coin.py and exit
@@ -165,6 +167,7 @@ while (( $# > 0 )); do
     --config) need_value "$flag" $# "${2:-}"; config="$2"; shift 2 ;;
     --gpus) need_value "$flag" $# "${2:-}"; gpu_list="$2"; shift 2 ;;
     --gpu) need_value "$flag" $# "${2:-}"; single_gpu="$2"; shift 2 ;;
+    --worker-devices) need_value "$flag" $# "${2:-}"; worker_devices="$2"; shift 2 ;;
     --two-workers-on-gpu) need_value "$flag" $# "${2:-}"; shared_gpu="$2"; shift 2 ;;
     --worker-gpu) need_value "$flag" $# "${2:-}"; worker_gpu="$2"; shift 2 ;;
     --work-queue) need_value "$flag" $# "${2:-}"; work_queue="$2"; shift 2 ;;
@@ -279,17 +282,9 @@ case "$VLM" in
 esac
 if [[ "$subset" == 0 ]]; then subset=""; fi
 if [[ -n "$subset" && ! "$subset" =~ ^[1-9][0-9]*$ ]]; then fail '--subset expects a non-negative integer (0 = whole split)'; fi
-if [[ -n "$shared_gpu" ]]; then
-  [[ "$shared_gpu" =~ ^[0-9]+$ && -z "$gpu_list$single_gpu$worker_gpu" ]] || fail '--two-workers-on-gpu expects one GPU and cannot be combined with other GPU flags'
-  gpu_list=0,1  # Independent queue slots and output directories.
-fi
-if [[ -n "$gpu_list" && -n "$single_gpu" ]]; then fail '--gpus and --gpu are exclusive'; fi
-if [[ -z "$gpu_list" && -z "$single_gpu" && -z "$worker_gpu" ]]; then gpu_list="0,1"; fi
-if [[ -n "$gpu_list" ]]; then
-  [[ "$gpu_list" =~ ^[0-9]+,[0-9]+$ ]] || fail '--gpus expects two ids such as 0,1'
-  IFS=',' read -r gpu_a gpu_b <<<"$gpu_list"
-  [[ "$gpu_a" != "$gpu_b" ]] || fail '--gpus ids must differ'
-fi
+if [[ -n "$gpu_list" && ! "$gpu_list" =~ ^[0-9]+,[0-9]+$ ]]; then fail '--gpus expects two ids such as 0,1'; fi
+source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
+configure_queue_workers "$single_gpu$worker_gpu"
 if [[ -n "$single_gpu" && ! "$single_gpu" =~ ^[0-9]+$ ]]; then fail '--gpu expects one id such as 2'; fi
 if [[ -n "$worker_gpu" && ( -z "$work_queue" || -z "$user_timestamp" ) ]]; then
   fail '--worker-gpu requires --work-queue and --timestamp'
@@ -396,7 +391,7 @@ run_worker() {
 
 write_run_info() {
   mkdir -p "$results_root"
-  RUN_INFO_SHARED_GPU="$shared_gpu" RUN_INFO_SPLIT="$split" RUN_INFO_CONFIG="$config" RUN_INFO_SUBSET="$subset" RUN_INFO_SEED="$seed" \
+  RUN_INFO_WORKER_DEVICES="$worker_devices" RUN_INFO_SPLIT="$split" RUN_INFO_CONFIG="$config" RUN_INFO_SUBSET="$subset" RUN_INFO_SEED="$seed" \
   RUN_INFO_POOL="$subset_pool" RUN_INFO_TIMESTAMP="$run_timestamp" RUN_INFO_TOTAL="$1" RUN_INFO_MODE="$2" \
     "$psgnav_python" - "$results_root/run_info.json" <<'PY'
 import hashlib, json, os, subprocess, sys
@@ -418,8 +413,9 @@ info = {'dataset': 'coin', 'protocol': 'coin-official', 'nav_base': os.environ['
         'git_commit': git('rev-parse', 'HEAD').strip(),
         'git_diff_sha256': hashlib.sha256(git('diff', 'HEAD').encode()).hexdigest(),
         'switches': {name: os.environ.get(name) for name in names}}
-if os.environ['RUN_INFO_SHARED_GPU']:
-    info['worker_devices'] = {slot: int(os.environ['RUN_INFO_SHARED_GPU']) for slot in ('0', '1')}
+if os.environ['RUN_INFO_WORKER_DEVICES']:
+    info['worker_devices'] = {str(slot): int(device) for slot, device in
+                              enumerate(os.environ['RUN_INFO_WORKER_DEVICES'].split(','))}
 from pathlib import Path
 info['evaluation_kind'] = 'collection' if os.environ['INSTANCE_COLLECT_ONLY'] == 'true' else 'navigation'
 info['collection_schema_version'] = 2 if info['evaluation_kind'] == 'collection' else None
@@ -465,18 +461,18 @@ summarize() {
 }
 
 run_dual() {
-  local queue="${results_root}/schedule.json" total started watch_pid status_a=0 status_b=0 merge_status=0
+  local queue="${results_root}/schedule.json" total started watch_pid worker_status merge_status mode=dual
   local -a common=(--split "$split" --config "$config" --work-queue "$queue" --timestamp "$run_timestamp")
   (( resume )) && common+=(--resume)
   mkdir -p outputs "$results_root"
-  echo "CoIN ${split}: worker ${gpu_a} on GPU ${shared_gpu:-$gpu_a}, worker ${gpu_b} on GPU ${shared_gpu:-$gpu_b}; config ${config}"
+  echo "CoIN ${split}: queue slots ${gpu_list}; physical GPUs ${queue_devices[*]}; config ${config}"
   switch_summary
   preflight || { echo 'Preflight failed.' >&2; exit 1; }
   total="$(preflight --count-only 2>/dev/null | tail -1)"
-  if [[ -n "$shared_gpu" && ! -e "$queue" && -f "$results_root/experiment_0/results.txt" ]]; then
+  if [[ -n "$worker_devices" && ! -e "$queue" && -f "$results_root/experiment_0/results.txt" ]]; then
     (( resume )) || fail 'Single-process results already exist; pass --resume to keep the completed episodes'
     preflight --resume-single-to-queue "$queue"
-  elif [[ -e "$queue" || -d "${results_root}/gpu${gpu_a}" || -d "${results_root}/gpu${gpu_b}" ]]; then
+  elif [[ -e "$queue" ]] || compgen -G "$results_root/gpu[0-9]*" >/dev/null; then
     (( resume )) || { echo 'Results already exist; choose a new timestamp or pass --resume' >&2; exit 1; }
     "$psgnav_python" tools/eval_schedule.py requeue --schedule "$queue"
   elif (( resume )); then
@@ -484,8 +480,9 @@ run_dual() {
   else
     "$psgnav_python" tools/eval_schedule.py init --schedule "$queue" --total "$total" --max-episode-steps 500
   fi
-  write_run_info "$total" dual
-  echo "Logs: ${log_prefix}_gpu${gpu_a}.log ${log_prefix}_gpu${gpu_b}.log"
+  (( ${#queue_slots[@]} == 2 )) || mode=queue
+  write_run_info "$total" "$mode"
+  echo "Logs: ${log_prefix}_gpu<slot>.log"
   echo "Results: ${results_root}/"
   exec 3>&1
   export PSGNAV_PROGRESS_FD=3
@@ -493,25 +490,16 @@ run_dual() {
   "$psgnav_python" -u tools/eval_schedule.py watch --schedule "$queue" --gpus "$gpu_list" --started "$started" &
   watch_pid=$!
   set +e
-  pid_a=""; pid_b=""
-  trap '[[ -n "${pid_a}" ]] && kill "${pid_a}" 2>/dev/null; [[ -n "${pid_b}" ]] && kill "${pid_b}" 2>/dev/null; true' INT TERM
-  CUDA_VISIBLE_DEVICES="${shared_gpu:-$gpu_a}" bash "$script_path" --worker-gpu "$gpu_a" "${common[@]}" & pid_a=$!
-  CUDA_VISIBLE_DEVICES="${shared_gpu:-$gpu_b}" bash "$script_path" --worker-gpu "$gpu_b" "${common[@]}" & pid_b=$!
-  if ! wait -n "$pid_a" "$pid_b"; then
-    echo 'A worker failed; stopping both workers. See the GPU logs.' >&2
-    kill "$pid_a" "$pid_b" 2>/dev/null || true
-  fi
-  wait "$pid_a"; status_a=$?
-  wait "$pid_b"; status_b=$?
-  trap - INT TERM
+  run_queue_workers "$script_path" "${common[@]}"
+  worker_status=$?
   "$psgnav_python" tools/eval_schedule.py stop-watch --schedule "$queue"
   wait "$watch_pid"
   "$psgnav_python" tools/eval_schedule.py merge --results-root "$results_root" --gpus "$gpu_list" --total "$total"
   merge_status=$?
   set -e
-  echo "gpu${gpu_a} exit ${status_a}; gpu${gpu_b} exit ${status_b}; merge exit ${merge_status}"
+  echo "merge exit ${merge_status}"
   summarize
-  (( status_a == 0 && status_b == 0 && merge_status == 0 )) || { echo 'Evaluation incomplete.'; exit 1; }
+  (( worker_status == 0 && merge_status == 0 )) || { echo 'Evaluation incomplete.'; exit 1; }
 }
 
 run_single() {

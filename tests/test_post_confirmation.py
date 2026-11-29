@@ -89,6 +89,7 @@ def test_dual_launcher_stops_the_sibling_when_either_worker_fails(tmp_path, fail
     script = tmp_path / 'scripts/run_instance100.sh'
     script.parent.mkdir()
     script.write_text((root / 'scripts/run_instance100.sh').read_text())
+    (script.parent / 'eval_workers.sh').symlink_to(root / 'scripts/eval_workers.sh')
     fake = tmp_path / 'python'
     fake.write_text(f'#!{sys.executable}\n' + '''
 import os, signal, sys, time

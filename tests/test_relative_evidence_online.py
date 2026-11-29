@@ -293,6 +293,7 @@ def test_launcher_dual_workers_receive_cli_overrides_and_log_them(tmp_path):
     script = tmp_path / 'scripts/run_instance100.sh'
     script.parent.mkdir()
     script.write_text((ROOT / 'scripts/run_instance100.sh').read_text())
+    (script.parent / 'eval_workers.sh').symlink_to(ROOT / 'scripts/eval_workers.sh')
     fake = tmp_path / 'python'
     fake.write_text(f'#!{sys.executable}\n' + '''
 import json, os, sys, time
