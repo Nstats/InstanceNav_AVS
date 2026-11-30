@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RTX 5070 Ti GPU 0：前四组 VLFM 测评各跑三路，最后一组 PSG-Nav 测评跑一路。
+# RTX 5070 Ti GPU 0：四组 VLFM 全集测评，每组各跑三路。
 cd "$(dirname "$0")/.." || exit 1
 # 旧脚本启动的服务仍占用相同端口时，沿用原会话。
 session=vlfm_5070ti
@@ -71,17 +71,7 @@ bash scripts/run_instance_ablation.sh B \
   --instance-verification-prompt match_visible_evidence \
   --suite "$suite" --timestamp "$run" "${resume[@]}" || status=$?
 
-# 前四组 VLFM 测评结束，释放 GPU 0 的显存供 PSG-Nav 使用。
+# 四组 VLFM 测评结束后释放 GPU 0 的显存。
 bash scripts/launch_vlfm_servers.sh --stop --session "$session" || exit $?
-
-# A0 · PSG-Nav + AsymNav：CoIN val_unseen 全集，8B，按实例描述核验，一次 yes 即接纳。
-run=coin_val_unseen_full_psgnav_A0_8b_5070ti_r1
-INSTANCE_ABLATION_ID=A0 bash scripts/run_coin_e0.sh \
-  --split val_unseen --full \
-  --worker-devices 0 \
-  --nav-base psgnav \
-  --vlm qwen3-vl-8b-instruct \
-  --instance-verification-prompt match_visible_evidence \
-  --timestamp "$run" $(coin_resume "$run") || status=$?
 
 exit "$status"
