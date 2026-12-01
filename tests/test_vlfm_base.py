@@ -1,6 +1,7 @@
 """The VLFM base switch: AVS decision rules, and the PSG-Nav default path untouched."""
 import ast
 import os
+import re
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -182,9 +183,11 @@ def test_provisional_waypoint_is_not_a_committed_stop(case):
         p._pointnav_policy.reset.assert_not_called()
 
 
-@pytest.mark.parametrize('preset, threshold, admission', [('RA', 1, True), ('B', 1, False), ('E5', 2, False),
-                                                        ('A0', 1, False), ('E1', 0, False)])
-def test_selection_presets_wire_actual_agent(preset, threshold, admission, monkeypatch):
+@pytest.mark.parametrize('preset, threshold, admission, radius', [
+    ('RA', 1, True, None), ('B', 1, False, None), ('E5', 2, False, None), ('E1', 0, False, None),
+    *[('A0', 1, False, r) for r in (None, 2, 3, 5)],
+])
+def test_selection_presets_wire_actual_agent(preset, threshold, admission, radius, monkeypatch):
     from types import SimpleNamespace as NS
     from nav_bases import vlfm_agent as mod
     from nav_bases.vlfm_approach import ApproachDecision
@@ -192,6 +195,10 @@ def test_selection_presets_wire_actual_agent(preset, threshold, admission, monke
 
     for k, v in settings(preset, nav_base='vlfm', overrides={'INSTANCE_VERIFICATION_PROMPT': 'match_visible_evidence'}).items():
         monkeypatch.setenv(k, v)
+    if radius is None:
+        monkeypatch.delenv('VLFM_VERIFICATION_RADIUS_M', raising=False)
+    else:
+        monkeypatch.setenv('VLFM_VERIFICATION_RADIUS_M', str(radius))
     sensor = NS(HFOV=79, WIDTH=640, HEIGHT=480, POSITION=(0, .88, 0))
     config = NS(ENVIRONMENT=NS(MAX_EPISODE_STEPS=1000, ATOMIC_ACTIONS=True),
                 SIMULATOR=NS(RGB_SENSOR=sensor, DEPTH_SENSOR=sensor))
@@ -215,7 +222,13 @@ def test_selection_presets_wire_actual_agent(preset, threshold, admission, monke
         assert a.policy.avs is None
         return
     assert type(a.policy.avs) is (AVSDecision if preset == 'A0' else ApproachDecision)
-    candidate = Proposal([0, 0, 4, 4], cloud(1, 1), 2.)
+    limit = 4 if radius is None else radius
+    assert a.policy.avs.distance_threshold == limit
+    if preset == 'A0':
+        boundary = Proposal([0, 0, 4, 4], cloud(1, 1), limit)
+        assert a.policy.avs.select([boundary], None, a.policy.avs_context()) == []
+        assert not stages
+    candidate = Proposal([0, 0, 4, 4], cloud(1, 1), limit - 0.01)
     for step in range(1, threshold + 1):
         a.total_steps = step
         accepted = a.policy.avs.select([candidate], None, a.policy.avs_context())
@@ -307,7 +320,7 @@ def test_launcher_rejects_unknown_base():
     result = subprocess.run(['bash', str(ROOT / 'scripts/run_instance100.sh'), '--nav-base', 'sgnav',
                              '--check-only'], capture_output=True, text=True, cwd=ROOT,
                             env={**os.environ, 'PSGNAV_PYTHON': '/bin/true'})
-    assert result.returncode == 2 and 'NAV_BASE must be psgnav or vlfm' in result.stderr
+    assert result.returncode == 2 and 'NAV_BASE must be psgnav, vlfm or cow' in result.stderr
 
 
 def _coin_launcher(tmp_path, script, *options):
@@ -348,7 +361,7 @@ def test_coin_launcher_runs_vlfm_variants(tmp_path):
 
 
 @pytest.mark.parametrize('options,message', [
-    (['--nav-base', 'sgnav'], 'NAV_BASE must be psgnav or vlfm'),
+    (['--nav-base', 'sgnav'], 'NAV_BASE must be psgnav, vlfm or cow'),
     (['--nav-base', 'vlfm'], 'Select --enable-candidate-approach'),  # Require an explicit VLFM approach mode.
 ])
 def test_coin_launcher_rejects_bad_vlfm_settings(tmp_path, options, message):
@@ -394,23 +407,14 @@ def test_ablation_launcher_nav_base():
     assert cmd[cmd.index('--nav-base') + 1] == 'vlfm'
 
 
-def test_queue_scripts_parse_and_name_vlfm_runs():
-    # Queue files are named by benchmark; _h20 runs on the H20 with GPU 0 only.
-    queues = {'run_continuous_evaluation_instancenav.sh': ('vlfm_A0_r1', 'vlfm_E1_r1'),
-              'run_continuous_evaluation_coin.sh': (),
-              'run_continuous_evaluation_coin_h20.sh': (),
-              'run_continuous_evaluation_instancenav_h20.sh': ()}
-    for name, runs in queues.items():
-        path = ROOT / 'scripts' / name
-        assert subprocess.run(['bash', '-n', str(path)]).returncode == 0
-        commands = path.read_text().replace('\\\n', ' ').splitlines()
-        active = [line.split() for line in commands if line.startswith('bash ') and '--timestamp' in line]
-        vlfm_ids = [args[args.index('--timestamp') + 1] for args in active if 'vlfm' in args]
-        assert sorted(vlfm_ids) == sorted(runs)
-        if name.endswith('_h20.sh'):
-            for args in active:
-                flag = '--gpu' if '--gpu' in args else '--gpus'
-                assert args[args.index(flag) + 1] == '0'
+@pytest.mark.parametrize('machine', ['local', '5070ti', 'h20', 'l20'])
+def test_machine_queue_and_its_launchers_exist(machine):
+    queue = ROOT / 'scripts' / f'run_continuous_evaluation_{machine}.sh'
+    subprocess.run(['bash', '-n', str(queue)], check=True)
+    launchers = re.findall(r'\bbash (scripts/[\w.-]+\.sh)', queue.read_text())
+    assert launchers
+    for launcher in launchers:
+        assert (ROOT / launcher).is_file(), launcher
 
 
 def test_local_vlfm_servers_bypass_the_proxy():

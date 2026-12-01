@@ -4,6 +4,7 @@ import argparse
 import gzip
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -47,6 +48,12 @@ def check(config_path, check_api=False, expected_episodes=None):
         print(f"Episodes={len(data['episodes'])}; scenes={len(scenes)}; steps={config['ENVIRONMENT']['MAX_EPISODE_STEPS']}; success_distance={config['TASK']['SUCCESS']['SUCCESS_DISTANCE']}m")
     scene_config=Path(config['SIMULATOR']['SCENE_DATASET'])
     if not scene_config.is_file(): problems.append(f'Missing scene dataset config: {scene_config}')
+    if os.environ.get('NAV_BASE') == 'cow':
+        from nav_bases.cow_runtime import environmental_problems
+        problems.extend(environmental_problems(check_api))
+        for problem in problems:
+            print('BLOCKED:', problem)
+        return not problems
     for path in ('GLIP/MODEL/glip_large_model.pth','data/models/sam_vit_h_4b8939.pth','data/models/groundingdino_swint_ogc.pth'):
         if not Path(path).is_file(): problems.append(f'Missing model weights: {path}')
     for name in ('habitat','habitat_sim','torch','skimage','skfmm','faiss','pytorch3d.ops', 'maskrcnn_benchmark.engine.predictor_glip'):

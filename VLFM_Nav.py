@@ -7,7 +7,7 @@ default PSG-Nav base (python PSG_Nav.py ...) is byte-for-byte the code it was.
 
 ENABLE_INSTANCE_CONFIRMATION=false: original VLFM. true (with
 ENABLE_CANDIDATE_APPROACH=false): VLFM + AVS. The VLFM model servers must be running
-(scripts/launch_vlfm_servers.sh).
+(scripts/launch_perception_servers.sh).
 """
 import os
 

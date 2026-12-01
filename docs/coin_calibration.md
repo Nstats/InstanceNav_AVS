@@ -11,8 +11,7 @@ CoIN 普通入口 `scripts/run_coin.sh` 默认开启描述探索、使用 `match
 运行清单中的 `node_min_detections=null` 表示没有统一值，另记初始值和继承方式。
 
 只修改 CoIN 策略；InstanceNav 仍使用其原有入口、提示词和停止设置。
-沿用已有入口，不新增启动器。`scripts/run_continuous_evaluation.sh` 当前由用户用于
-InstanceNav 消融，不属于此次回归修改范围。不会自动运行新的测评。
+InstanceNav 消融使用 `scripts/run_instance_ablation.sh`。
 
 下面是 **20261109 的历史标定方案与结果**，不是当前导航默认值。
 历史标定使用描述探索关闭、`match_strict_no`、统一节点次数 1、FMM 0.75 m

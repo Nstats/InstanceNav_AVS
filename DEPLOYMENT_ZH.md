@@ -92,7 +92,7 @@ bash scripts/run_instance100.sh --check-only
 bash scripts/run_coin.sh --check-only
 ```
 
-使用 `--nav-base vlfm` 时，还需在新机准备 VLFM checkout、其中的 `.vlfm-deps`、模型服务权重，以及本仓库 `data/vlfm/pointnav_weights_state_dict.pth`。设置 `VLFM_ROOT` 为新机的 VLFM 路径，通过 `VLFM_PYTHON="$(command -v python)" bash scripts/launch_vlfm_servers.sh` 使用刚创建的环境启动服务。标准 PSG-Nav 测评无需这些资源。
+使用 `--nav-base vlfm` 时，还需在新机准备 VLFM checkout、其中的 `.vlfm-deps`、模型服务权重，以及本仓库 `data/vlfm/pointnav_weights_state_dict.pth`。设置 `VLFM_ROOT` 为新机的 VLFM 路径，通过 `VLFM_PYTHON="$(command -v python)" bash scripts/launch_perception_servers.sh` 使用刚创建的环境启动服务。标准 PSG-Nav 测评无需这些资源。
 
 ## 使用环境与运行
 

@@ -42,6 +42,17 @@ AVS 的当前主配置使用整体描述核验，不进行属性因子分解、�
 
 默认仍走 PSG-Nav。仅当选择 `--nav-base vlfm` 时才使用仓库内的 VLFM 代码和独立的模型服务；权重不进 Git。H20 的权重目录、预检和启动命令见 [VLFM 部署说明](docs/VLFM_H20.md)。
 
+CoW 基座通过 `--nav-base cow` 选择。使用 AsymNav 环境，进程从环境内的 `share/asymnav-cow` 读取 CoW 源码与 OWL-ViT B/32 权重。其他安装位置可用 `ASYMNAV_COW_RUNTIME` 指定。CoW 自己探索、靠近和 STOP。开启 AsymNav 后，CoW 建图得到的候选点距相机小于 4 m 时，8B 按完整实例描述核验原始 RGB 检测框，一次 `yes` 即接纳。
+
+以下命令在各自的固定百题上运行原版和 8B 主配置。使用全集时加 `--full` 并选择新的运行标识，InstanceNav 全集另用 `--suite cow_8b_full`。
+
+```bash
+bash scripts/run_instance_ablation.sh E1 --nav-base cow --vlm qwen3-vl-8b-instruct --suite cow_8b_val10 --timestamp inst_val10_cow_original_r1
+bash scripts/run_instance_ablation.sh A0VisibleEvidence --nav-base cow --vlm qwen3-vl-8b-instruct --suite cow_8b_val10 --timestamp inst_val10_cow_asymnav_8b_r1
+bash scripts/run_coin.sh --nav-base cow --enable-instance-confirmation false --timestamp coin_unseen100_cow_original_r1
+bash scripts/run_coin_e0.sh --nav-base cow --vlm qwen3-vl-8b-instruct --instance-verification-prompt match_visible_evidence --timestamp coin_unseen100_cow_asymnav_8b_r1
+```
+
 运行前准备以下资源：
 
 - **场景与数据集：** HM3D 场景放在 `data/scene_datasets/`；InstanceNav 子集放在 `data/datasets/instancenav/val10/`。评测配置及复现清单位于 [configs/runtime](configs/runtime)。

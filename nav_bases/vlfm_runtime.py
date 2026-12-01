@@ -1,6 +1,7 @@
 """Repository-local VLFM paths. Import/activate only from the VLFM entry points."""
 import argparse
 import hashlib
+import math
 import os
 from pathlib import Path
 import sys
@@ -58,6 +59,9 @@ def validate_avs_settings(dataset='instancenav'):
         validate_instance_ablation, verify_before_candidate_enabled)
 
     summary = validate_instance_ablation()
+    radius = float(os.environ.get('VLFM_VERIFICATION_RADIUS_M', '4'))
+    if not math.isfinite(radius) or radius <= 0:
+        raise ValueError('VLFM_VERIFICATION_RADIUS_M must be a finite positive distance in metres')
     enabled = instance_confirmation_enabled()
     requirements = {'RAG_MODE=0': os.environ.get('RAG_MODE', '0') == '0',
                     'ENABLE_RELATIVE_EVIDENCE=false': not relative_evidence_enabled(),
@@ -98,7 +102,8 @@ def validate_avs_settings(dataset='instancenav'):
     problems = [rule for rule, ok in requirements.items() if not ok]
     if problems:
         raise ValueError('NAV_BASE=vlfm requires ' + '; '.join(problems))
-    return dict(summary, avs=enabled, threshold=threshold, admission=admission, gate_only=gate_only)
+    return dict(summary, avs=enabled, threshold=threshold, admission=admission, gate_only=gate_only,
+                verification_radius_m=radius)
 
 
 def activate():

@@ -98,7 +98,7 @@ def check_servers():
     missing = [f'{name}={port}' for name, port in configured_ports().items() if not probe(name, port)]
     if missing:
         raise RuntimeError('VLFM model servers are not listening (' + ', '.join(missing)
-                           + '); start them with scripts/launch_vlfm_servers.sh')
+                           + '); start them with scripts/launch_perception_servers.sh')
 
 
 def vlfm_target_name(dataset, category):
@@ -323,7 +323,7 @@ class VLFMNavAgent:
         if not bool(getattr(task_config.ENVIRONMENT, 'ATOMIC_ACTIONS', False)):
             raise ValueError('The VLFM base counts atomic actions; set ENVIRONMENT.ATOMIC_ACTIONS True')
         self.avs_settings = validate_avs_settings(self.dataset)
-        self.distance_threshold = 4
+        self.distance_threshold = self.avs_settings['verification_radius_m']
         sim = task_config.SIMULATOR
         rgb, depth = sim.RGB_SENSOR, sim.DEPTH_SENSOR
         if bool(getattr(depth, 'NORMALIZE_DEPTH', False)):

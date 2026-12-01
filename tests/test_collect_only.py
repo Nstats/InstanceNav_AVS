@@ -368,35 +368,8 @@ def test_recording_audit_and_collection_summary(collect, monkeypatch, tmp_path, 
     assert not audit.check(root)['ok']
 
 
-def test_three_round_command_pins_collection_and_stops_after_failure(tmp_path, monkeypatch):
-    from pathlib import Path
-    import shutil
-    scripts = tmp_path / 'scripts'
-    scripts.mkdir()
-    shutil.copy('scripts/run_continuous_coin_collection.sh', scripts)
-    capture = tmp_path / 'calls'
-    monkeypatch.setenv('COLLECT_TEST_CALLS', str(capture))
-    fake = scripts / 'run_coin.sh'
-    fake.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$COLLECT_TEST_CALLS"\nexit "${COLLECT_TEST_EXIT:-0}"\n')
-    command = ['bash', str(scripts / 'run_continuous_coin_collection.sh')]
-    subprocess.run(command, cwd=tmp_path, check=True, capture_output=True)
-    calls = capture.read_text().splitlines()
-    assert len(calls) == 3
-    for index, call in enumerate(calls, 1):
-        assert '--instance-collect-only true' in call and '--subset 100' in call
-        assert '--gpus 0,1' in call and call.endswith(f'_r{index}')
-    assert len({call.split('--timestamp ')[1] for call in calls}) == 3
-    capture.unlink()
-    subprocess.run([*command, '--check-only'], cwd=tmp_path, check=True, capture_output=True)
-    calls = capture.read_text().splitlines()
-    assert len(calls) == 1 and calls[0].endswith('--check-only') and '--timestamp' not in calls[0]
-    capture.unlink()
-    monkeypatch.setenv('COLLECT_TEST_EXIT', '9')
-    result = subprocess.run(command, cwd=tmp_path, capture_output=True)
-    assert result.returncode == 9 and len(capture.read_text().splitlines()) == 1
-
-
-def test_launcher_exports_and_validates_collect_only(tmp_path):
+@pytest.mark.parametrize('launcher', ['scripts/run_instance100.sh', 'scripts/run_coin.sh'])
+def test_launcher_exports_and_validates_collect_only(tmp_path, launcher):
     fake_python = tmp_path / 'python'
     capture = tmp_path / 'capture'
     fake_python.write_text('#!/bin/bash\nprintf "%s\\n" "$INSTANCE_COLLECT_ONLY" >> "$SWITCH_TEST_CAPTURE"\n'
@@ -406,7 +379,7 @@ def test_launcher_exports_and_validates_collect_only(tmp_path):
            'INSTANCE_CONFIRMATION_MODE': 'positive_match', 'ENABLE_INSTANCE_CONFIRMATION': 'true',
            'ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK': 'false', 'INSTANCE_COLLECT_ONLY': 'false'}
     env.pop('ENABLE_CONTRADICTION_CHECK', None)
-    result = subprocess.run(['bash', 'scripts/run_instance100.sh', '--check-only',
+    result = subprocess.run(['bash', launcher, '--full', '--check-only',
                              '--instance-collect-only', 'YES'], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert 'INSTANCE_COLLECT_ONLY: true' in result.stdout
@@ -415,6 +388,6 @@ def test_launcher_exports_and_validates_collect_only(tmp_path):
                     ['--instance-collect-only', 'true', '--instance-confirmation-mode', 'contradiction'],
                     ['--instance-collect-only', 'true', '--enable-instance-confirmation', 'false'],
                     ['--instance-collect-only', 'true', '--enable-post-confirmation-contradiction-check', 'true']]:
-        result = subprocess.run(['bash', 'scripts/run_instance100.sh', *options], env=env,
+        result = subprocess.run(['bash', launcher, '--full', '--check-only', *options], env=env,
                                 capture_output=True, text=True)
         assert result.returncode == 2, options

@@ -15,8 +15,7 @@
 # Set CUB_HOME="$CUDA_HOME/include" if that directory contains cub/.
 # On an L20, set TORCH_CUDA_ARCH_LIST=8.9 for these builds.
 #
-# PyTorch3D 0.7.9: same source revision as scripts/build_pytorch3d.sh; use the
-# current conda Python, not that script's older .venv / CUDA 12.8 configuration.
+# Build PyTorch3D 0.7.9 from the pinned revision with the current conda Python.
 #   FORCE_CUDA=1 python -m pip install --no-deps --no-build-isolation \
 #     'git+https://github.com/facebookresearch/pytorch3d.git@88e182f989c80836f4bd744e0d9cb1852762ce01'
 #

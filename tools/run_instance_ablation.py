@@ -76,7 +76,8 @@ VARIANTS = {
 # The default keeps the existing presets unchanged; another VLM is a separate comparison batch.
 VLMS = ('qwen3.5-flash', 'gemini-2.5-flash', 'qwen3-vl-8b-instruct')
 # Preserve the historical settings identity (missing NAV_BASE = PSG-Nav) for resume.
-NAV_BASES = ('psgnav', 'vlfm')
+NAV_BASES = ('psgnav', 'vlfm', 'cow')
+COW_SOURCES = {'nav_bases/cow_agent.py', 'nav_bases/cow_runtime.py'}
 # Optional S6 flags are materialized when enabled, not added to historical A0 manifests.
 RELATIVE_OPTIONS = {
     'RELATIVE_EVIDENCE_CALIBRATION': 'configs/relative_evidence_s6.json',
@@ -113,13 +114,13 @@ def settings(experiment, vlm=COMMON['VLM'], nav_base='psgnav', overrides=None):
             or resolved['INSTANCE_VERIFICATION_SCOPE'] != 'instance'):
         print('Note: --instance-verification-prompt is inactive without positive_match instance verification',
               file=sys.stderr)
-    if nav_base == 'vlfm':
-        # VLFM uses value-map exploration, not PSG-Nav's landmark/room filters.
+    if nav_base in ('vlfm', 'cow'):
+        # These bases use their own exploration policies.
         for key in ('LANDMARK_COMPARISON_REPEATS', 'LANDMARK_COMPARISON_WORKERS',
                     'ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION', 'ENABLE_OBJECT_RELATIONS',
                     'ENABLE_GROUP_LLM_FILTER', 'ENABLE_ROOM_LLM_FILTER'):
             if key in overrides and resolved[key] != COMMON[key]:
-                raise ValueError(f'{flag(key)} changes PSG-Nav exploration, not VLFM')
+                raise ValueError(f'{flag(key)} changes PSG-Nav exploration, not {nav_base.upper()}')
     if resolved['ENABLE_RELATIVE_EVIDENCE'] == 'true':
         resolved = {**RELATIVE_OPTIONS, **resolved}
     if nav_base != 'psgnav':
@@ -156,11 +157,14 @@ def source_inventory(nav_base='psgnav', *, full=False):
         p = Path(name)
         if name in FINGERPRINT_EXCLUDE or (name == FULL_CONFIG and not full):
             continue
+        if name in COW_SOURCES and nav_base != 'cow':
+            continue
+        cow_source = nav_base == 'cow' and name in COW_SOURCES | {'nav_bases/avs_decision.py'}
         vlfm_source = (nav_base == 'vlfm' and
                        (p.parts[0] == 'nav_bases' or p.parts[:2] == ('third_party', 'vlfm')) and
                        (p.suffix in {'.py', '.md', '.txt', '.json', '.sha256'} or
                         p.name.startswith('LICENSE') or p.name == 'SOURCES'))
-        if (vlfm_source or (len(p.parts) == 1 and p.suffix in {'.py', '.yml', '.yaml'}) or
+        if (cow_source or vlfm_source or (len(p.parts) == 1 and p.suffix in {'.py', '.yml', '.yaml'}) or
                 (p.parts[0] in {'utils', 'configs', 'graph', 'scripts', 'tools'}
                  and p.suffix in {'.py', '.sh', '.json', '.yaml', '.yml'})):
             if (ROOT / p).is_file():
@@ -182,6 +186,8 @@ def is_core(name):
 def core_digest(hashes, submodules):
     """Digest of the algorithm core only, computed from per-file hashes (also old manifests)."""
     core = {name: value for name, value in hashes.items() if is_core(name)}
+    if COW_SOURCES.intersection(hashes):
+        core.update({name: hashes[name] for name in COW_SOURCES | {'nav_bases/avs_decision.py'}})
     return hashlib.sha256(json.dumps({'files': core, 'submodules': submodules},
                                      sort_keys=True).encode()).hexdigest()
 
@@ -271,8 +277,8 @@ def main():
     parser.add_argument('--vlm', default=COMMON['VLM'], choices=VLMS,
                         help='model for all calls; part of the run settings and the suite identity')
     parser.add_argument('--nav-base', default='psgnav', choices=NAV_BASES,
-                        help='navigation base; VLFM checks its capabilities against the final flags')
-    switches = {**COMMON, **RELATIVE_OPTIONS, 'VLFM_GATE_ONLY': 'false'}
+                        help='object-navigation base (psgnav, vlfm or cow)')
+    switches = {**COMMON, **RELATIVE_OPTIONS, 'VLFM_GATE_ONLY': 'false', 'VLFM_VERIFICATION_RADIUS_M': '4'}
     del switches['VLM']  # already handled above, including suite identity
     group = parser.add_argument_group('navigation overrides (applied after the preset)')
     for key, default in switches.items():
@@ -304,6 +310,8 @@ def main():
                          two_workers=args.two_workers_on_gpu is not None, worker_devices=args.worker_devices)
     env = {**os.environ, 'VLFM_GATE_ONLY': 'false', **resolved, 'PSGNAV_PYTHON': sys.executable,
            'NAV_BASE': args.nav_base, 'INSTANCE_ABLATION_ID': args.experiment}
+    if 'VLFM_VERIFICATION_RADIUS_M' not in resolved:
+        env.pop('VLFM_VERIFICATION_RADIUS_M', None)
     for legacy in ('ENABLE_CONTRADICTION_CHECK', 'ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL'):
         env.pop(legacy, None)
     if args.dry_run:

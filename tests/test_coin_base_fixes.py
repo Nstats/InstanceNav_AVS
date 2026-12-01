@@ -174,7 +174,7 @@ def _launcher_capture(tmp_path, script, *options):
     return result, lines[-1] if lines else None
 
 
-def test_e0_e2_presets_export_their_switches(tmp_path):
+def test_e0_launcher_exports_base_fix_overrides(tmp_path):
     result, e0 = _launcher_capture(tmp_path, 'scripts/run_coin_e0.sh')
     assert result.returncode == 0, result.stderr
     assert e0 == 'false|match_strict_no|false|1.5|0'
@@ -182,11 +182,12 @@ def test_e0_e2_presets_export_their_switches(tmp_path):
                                    '--instance-verification-prompt', 'match_visible_evidence')
     assert result.returncode == 0, result.stderr
     assert e0 == 'false|match_visible_evidence|false|1.5|0'
-    result, e2 = _launcher_capture(tmp_path, 'scripts/run_coin_e2.sh')
+    fixes = ['--goal-refresh-after-lock', 'true', '--depth-valid-fraction-gate', '0.5']
+    result, e2 = _launcher_capture(tmp_path, 'scripts/run_coin_e0.sh', *fixes)
     assert result.returncode == 0, result.stderr
     assert e2 == 'false|match_strict_no|true|1.5|0.5'
     assert 'GOAL_REFRESH_AFTER_LOCK: true' in result.stdout
-    result, e2 = _launcher_capture(tmp_path, 'scripts/run_coin_e2.sh',
+    result, e2 = _launcher_capture(tmp_path, 'scripts/run_coin_e0.sh', *fixes,
                                    '--instance-verification-prompt', 'match_context_optional')
     assert result.returncode == 0, result.stderr
     assert e2 == 'false|match_context_optional|true|1.5|0.5'

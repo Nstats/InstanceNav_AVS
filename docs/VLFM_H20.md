@@ -33,7 +33,7 @@ data/vlfm/
 在项目根目录、已激活的 `psgnav-instance` 环境中，先检查文件（不启动模型、不运行导航）：
 
 ```bash
-bash scripts/launch_vlfm_servers.sh --check-only
+bash scripts/launch_perception_servers.sh --check-only
 ```
 
 如需逐字节确认复制的是这批已验证的文件：
@@ -45,19 +45,19 @@ bash scripts/launch_vlfm_servers.sh --check-only
 只启动或复用四个本地服务（12181 `/gdino`、12182 `/blip2itm`、12183 `/mobile_sam`、12184 `/yolov7`），不启动导航：
 
 ```bash
-bash scripts/launch_vlfm_servers.sh --gpu 0
+bash scripts/launch_perception_servers.sh --gpu 0
 ```
 
 启动器使用当前 Python（可用 `VLFM_PYTHON` 或 `PSGNAV_PYTHON` 覆盖），模型用本地文件，不自动下载。日志在 `outputs/vlfm_servers/<会话名>/`。只有当前会话登记的四个进程均通过归属检查，且各端口返回对应 PID，才能复用。新会话只在四个端口全部空闲时启动；遇到别人的服务，请换端口，不要停止它。旧版本启动的服务没有 PID 响应头：等使用它的任务结束后，由原启动者停止对应会话，再重启。停止默认会话：
 
 ```bash
-bash scripts/launch_vlfm_servers.sh --stop
+bash scripts/launch_perception_servers.sh --stop
 ```
 
-[VLFM H20 队列](../scripts/run_continuous_evaluation_vlfm_base_h20.sh) 只跑 CoIN `val_seen` 全集；它沿用 `instancenav_h20` 服务会话，不必先启动默认会话。它默认使用 22181–22184；可在运行队列前覆盖 `GROUNDING_DINO_PORT`、`BLIP2ITM_PORT`、`SAM_PORT`、`YOLOV7_PORT`，服务和导航会继承同一组端口。评测结束后，只停止该 H20 会话：
+[VLFM H20 队列](../scripts/run_continuous_evaluation_h20.sh) 在 GPU 0 上依次跑 CoIN `val_unseen` 和 InstanceNav `val` 全集的 8B 主动接近实验；它沿用 `instancenav_h20` 服务会话，不必先启动默认会话。它默认使用 22181–22184；可在运行队列前覆盖 `GROUNDING_DINO_PORT`、`BLIP2ITM_PORT`、`SAM_PORT`、`YOLOV7_PORT`，服务和导航会继承同一组端口。评测结束后，只停止该 H20 会话：
 
 ```bash
-bash scripts/launch_vlfm_servers.sh --stop --session instancenav_h20
+bash scripts/launch_perception_servers.sh --stop --session instancenav_h20
 ```
 
 导航客户端用 Linux `flock` 串行访问同一个模型端点。单 worker 不再固定等 50 ms，不同端点互不阻塞。`lockfiles/*.flock` 留在磁盘上是正常的，不代表服务忙；运行中不要删除。**升级时，让同一组端口上的所有旧导航 worker 自然跑完，再启动新版本的 worker**：旧 `.lock` 和新 `.flock` 不互认，仅更换客户端锁不需要重启模型服务。
@@ -76,4 +76,4 @@ CoIN 同样支持显式覆盖，预检示例：
 bash scripts/run_coin_e0.sh --split val_unseen --subset 100 --nav-base vlfm --instance-verification-prompt match_visible_evidence --gpu 0 --check-only
 ```
 
-当前 [CoIN H20 队列](../scripts/run_continuous_evaluation_coin_h20.sh) 只运行 PSG-Nav，不会启动 VLFM。需要在 H20 测 VLFM 时，先按上文启动服务，再用 CoIN 启动器显式指定 `--nav-base vlfm`、`--gpu 0` 和新的 `--timestamp`。仅检查部署时，运行 `--check-only` 即可，不需要正式测评。
+单独启动 CoIN 测评时，可在上面的命令中用新的 `--timestamp` 替换 `--check-only`。

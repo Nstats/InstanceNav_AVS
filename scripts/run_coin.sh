@@ -48,7 +48,7 @@ set -euo pipefail
 : "${GOAL_REFRESH_RADIUS_M:=1.5}"
 : "${DEPTH_VALID_FRACTION_GATE:=0}"
 # Object-navigation base (--nav-base): psgnav (default, PSG_Nav.py, unchanged) or vlfm
-# (VLFM_Nav.py; start scripts/launch_vlfm_servers.sh first). VLFM ignores the PSG-Nav-only
+# (VLFM_Nav.py; start scripts/launch_perception_servers.sh first). VLFM ignores the PSG-Nav-only
 # switches (description exploration, relations, group/room filters, base fixes); with
 # use --enable-candidate-approach to select passive verification or active approach.
 : "${NAV_BASE:=psgnav}"
@@ -108,10 +108,11 @@ Runs with no options: the 100 frozen val_unseen episodes on GPUs 0,1
   --timestamp NAME   Result id (default: <split>_<date>_<pid>); required again with --resume
   --resume           Continue the same timestamp
   --check-only       Run tools/preflight_coin.py and exit
-  --nav-base NAME    psgnav (default, PSG_Nav.py) or vlfm (VLFM_Nav.py; needs
-                     scripts/launch_vlfm_servers.sh). For VLFM verification, select
+  --nav-base NAME    psgnav (default), cow (AsymNav environment), or vlfm (needs
+                     scripts/launch_perception_servers.sh). For VLFM verification, select
                      --enable-candidate-approach false (verify in passing) or true (approach).
-                     --enable-instance-confirmation false runs original VLFM.
+                     For CoW verification, select --enable-candidate-approach false.
+                     --enable-instance-confirmation false runs the original base.
 
 Navigation switches take the same flags as scripts/run_instance100.sh, for example
   --enable-instance-description-for-exploration BOOL   (default: true)
@@ -131,6 +132,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
   --instance-rejection-scope episode|approach  (default: episode)
   --instance-verification-scope instance|category  (default: instance; category = E2)
   --vlfm-gate-only BOOL     VLFM A0G: accept eligible candidates without VLM verification
+  --vlfm-verification-radius-m M    Verify eligible VLFM candidates closer than M metres (default: 4)
   --goal-refresh-after-lock BOOL    Move the locked goal point to its newest estimate (default: false)
   --goal-refresh-radius-m M         Largest refresh jump in metres, (0, 5] (default: 1.5)
   --depth-valid-fraction-gate F     Minimum valid-depth fraction of a box centre, [0, 1);
@@ -144,7 +146,7 @@ switch_flags=" landmark-comparison-repeats landmark-comparison-workers enable-in
   enable-post-confirmation-contradiction-check preserve-positive-evidence-on-recovery
   instance-collect-only rag-mode vlm enable-candidate-approach goal-refresh-after-lock
   goal-refresh-radius-m depth-valid-fraction-gate instance-rejection-policy instance-rejection-scope
-  instance-verification-scope vlfm-gate-only "
+  instance-verification-scope vlfm-gate-only vlfm-verification-radius-m "
 switch_flags=" $(echo $switch_flags) "
 
 need_value() {
@@ -220,6 +222,7 @@ done
   || fail "DEPTH_VALID_FRACTION_GATE must be in [0, 1), got: $DEPTH_VALID_FRACTION_GATE"
 [[ "$ENABLE_RELATIVE_EVIDENCE" == false ]] || fail 'ENABLE_RELATIVE_EVIDENCE must stay false for CoIN'
 [[ "$VLFM_GATE_ONLY" == false || "$NAV_BASE" == vlfm ]] || fail 'VLFM_GATE_ONLY requires VLFM'
+[[ -z "${VLFM_VERIFICATION_RADIUS_M:-}" || "$NAV_BASE" == vlfm ]] || fail '--vlfm-verification-radius-m requires VLFM'
 for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS INSTANCE_CONFIRMATION_THRESHOLD; do
   [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || fail "$name must be a positive integer, got: ${!name}"
 done
@@ -272,7 +275,8 @@ fi
 case "$NAV_BASE" in
   psgnav) nav_entry=PSG_Nav.py ;;
   vlfm) nav_entry=VLFM_Nav.py ;;
-  *) fail "NAV_BASE must be psgnav or vlfm, got: $NAV_BASE" ;;
+  cow) nav_entry=nav_bases/cow_runtime.py ;;
+  *) fail "NAV_BASE must be psgnav, vlfm or cow, got: $NAV_BASE" ;;
 esac
 case "$VLM" in
   qwen3.5-flash) export QWEN_MODEL_NAME=qwen3.5-flash PSGNAV_MODEL_BACKEND=openai ;;
@@ -297,6 +301,7 @@ export INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_B
 export ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY
 export ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM ENABLE_CANDIDATE_APPROACH
 export GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE VLFM_GATE_ONLY
+export VLFM_VERIFICATION_RADIUS_M
 export INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE INSTANCE_VERIFICATION_SCOPE
 unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 
@@ -321,6 +326,7 @@ fi
 
 switch_summary() {
   local name
+  if [[ "$NAV_BASE" == vlfm ]]; then echo "VLFM_VERIFICATION_RADIUS_M: ${VLFM_VERIFICATION_RADIUS_M:-4}"; fi
   for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION \
       ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION \
       INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT \
@@ -365,6 +371,15 @@ else
   run_timestamp="${split}_$(date +%Y%m%d_%H%M%S)_$$"
 fi
 results_root="$PWD/data/results_coin_${run_timestamp}"
+if (( resume )) && [[ "$NAV_BASE" == vlfm && -z "$worker_gpu" && -f "$results_root/run_info.json" ]]; then
+  "$psgnav_python" - "$results_root/run_info.json" "${VLFM_VERIFICATION_RADIUS_M:-4}" <<'PY'
+import json, sys
+with open(sys.argv[1]) as stream:
+    saved = json.load(stream)['switches'].get('VLFM_VERIFICATION_RADIUS_M', '4')
+if float(saved) != float(sys.argv[2]):
+    sys.exit(f'Cannot resume with a different VLFM verification radius: {saved} -> {sys.argv[2]} m')
+PY
+fi
 log_prefix="$PWD/outputs/coin_${run_timestamp}"
 nav_cmd=("$psgnav_python" -u "$nav_entry" --dataset coin --dataset_split "$split" --config "$config"
          --rag_mode "$RAG_MODE" --timestamp "$run_timestamp")
@@ -441,12 +456,21 @@ sources = ['PSG_Nav.py', 'utils/object_detection.py', 'utils/collection_recorder
            'configs/dataset_categories.py', 'graph/meta_func/io_func.py', 'graph/meta_func/nav_func.py',
            'utils/utils_sg_uq/merge_utils.py', 'utils/utils_fmm/fmm_planner.py']
 if info['nav_base'] == 'vlfm':
+    info['switches']['VLFM_VERIFICATION_RADIUS_M'] = os.environ.get('VLFM_VERIFICATION_RADIUS_M', '4')
     sources += ['VLFM_Nav.py', 'nav_bases/vlfm_agent.py', 'nav_bases/avs_decision.py',
                 'nav_bases/vlfm_pointnav.py', 'nav_bases/vlfm_approach.py', 'utils/coin_geometry.py']
     from nav_bases.vlfm_runtime import UPSTREAM_REVISION
     info['vlfm_commit'] = UPSTREAM_REVISION  # upstream base, not a sibling working tree
     sources += ['nav_bases/vlfm_runtime.py', 'nav_bases/vlfm_server.py', 'nav_bases/vlfm_depth.py']
     sources += sorted(str(p) for p in Path('third_party/vlfm').rglob('*.py'))
+elif info['nav_base'] == 'cow':
+    from nav_bases.cow_runtime import UPSTREAM_REVISION, OWLVIT_REVISION
+    info.update(cow_revision=UPSTREAM_REVISION, owlvit_revision=OWLVIT_REVISION,
+                policy_categories={'category_policy': 'OWL-ViT episode goal category'},
+                stop_rule={'policy': 'native CoW action_towards_next_roi'},
+                success_rule={'requires_stop': True, 'distance_to': 'VIEW_POINTS',
+                              'distance_m': task_config['SUCCESS']['SUCCESS_DISTANCE']})
+    sources += ['nav_bases/cow_runtime.py', 'nav_bases/cow_agent.py', 'nav_bases/avs_decision.py']
 info['source_sha256'] = {p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in sources}
 with open(sys.argv[1], 'w') as stream:
     json.dump(info, stream, indent=2)

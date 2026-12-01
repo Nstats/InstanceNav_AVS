@@ -9,13 +9,19 @@
 手动启动（两卡 0、1，每轮固定的 100 个 val_unseen 起点，每个任务 500 个原子动作）：
 
 ```bash
-bash scripts/run_continuous_coin_collection.sh
+(
+  set -e
+  batch=$(date +%Y%m%d_%H%M%S)_$$
+  for round in 1 2 3; do
+    bash scripts/run_coin.sh --instance-collect-only true --timestamp "val_unseen_collect_${batch}_r${round}"
+  done
+)
 ```
 
 只检查配置、数据集和依赖，不运行导航或调用模型：
 
 ```bash
-bash scripts/run_continuous_coin_collection.sh --check-only
+bash scripts/run_coin.sh --instance-collect-only true --check-only
 ```
 
 三轮顺序运行，使用独立运行编号和进程，不共享跨轮模型回答缓存。

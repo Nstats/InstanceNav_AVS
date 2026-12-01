@@ -10,6 +10,7 @@ import argparse
 import importlib
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -137,6 +138,9 @@ def vocabulary_problems(split, episodes):
 
 
 def environment_problems(check_api=False):
+    if os.environ.get('NAV_BASE') == 'cow':
+        from nav_bases.cow_runtime import environmental_problems
+        return environmental_problems(check_api)
     problems = []
     from configs.navigation_config import validate_relative_evidence
     try:
@@ -238,9 +242,12 @@ def main():
     print('Protocol: ' + json.dumps({k: _lookup(config, k) if not isinstance(v, list) else list(_lookup(config, k))
                                      for k, v in PROTOCOL.items()}, default=str))
     from configs.dataset_categories import coin_policy_categories
-    print('Policy: ' + json.dumps({**coin_policy_categories(),
-          'stop_distance_m': config.TASK.STOP_DISTANCE,
-          'stop_distance_metric': config.TASK.STOP_DISTANCE_METRIC}))
+    if os.environ.get('NAV_BASE') == 'cow':
+        print('Policy: CoW / OWL-ViT target category, native FBE approach and STOP')
+    else:
+        print('Policy: ' + json.dumps({**coin_policy_categories(),
+              'stop_distance_m': config.TASK.STOP_DISTANCE,
+              'stop_distance_metric': config.TASK.STOP_DISTANCE_METRIC}))
     for problem in problems:
         print('BLOCKED:', problem)
     if not problems:

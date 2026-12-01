@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.." || exit 1
 
 # 释放旧 L20 队列启动的 VLFM 服务。
-bash scripts/launch_vlfm_servers.sh --stop --session instancenav_l20
+bash scripts/launch_perception_servers.sh --stop --session instancenav_l20
 
 timestamp=coin_val_unseen_full_psgnav_A0_8b_l20_r1
 results="data/results_coin_${timestamp}"

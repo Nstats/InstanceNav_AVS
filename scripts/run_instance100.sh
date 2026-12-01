@@ -66,7 +66,7 @@ unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 #   qwen3-vl-8b-instruct：走硅基流动，模型名为 Qwen/Qwen3-VL-8B-Instruct，凭据是 SILICONFLOW_API_KEY。
 : "${VLM:=qwen3.5-flash}"  # --vlm
 # 物体导航底座 (--nav-base)：psgnav（默认，运行 PSG_Nav.py，行为不变）或 vlfm（运行 VLFM_Nav.py）。
-#   vlfm 需先启动 scripts/launch_vlfm_servers.sh。
+#   vlfm 需先启动 scripts/launch_perception_servers.sh。cow 使用 AsymNav 环境内的 OWL-ViT。
 : "${NAV_BASE:=psgnav}"  # --nav-base
 : "${VLFM_GATE_ONLY:=false}"
 
@@ -93,6 +93,7 @@ Flags override those environment variables.
 
 Options:
   --vlfm-gate-only BOOL             VLFM A0G: accept eligible candidates without VLM verification
+  --vlfm-verification-radius-m M    Verify eligible VLFM candidates closer than M metres (default: 4)
   --landmark-comparison-repeats N   Positive integer (default: 1)
   --landmark-comparison-workers N   Positive integer (default: 10)
   --enable-instance-description-for-exploration BOOL
@@ -142,8 +143,8 @@ Options:
   --instance-collect-only BOOL      true/false/1/0/yes/no (default: false)
                                     Data collection only: log intended locks, never stop early
                                     Requires positive_match, instance confirmation, no post check
-  --nav-base NAME                   psgnav (default, PSG_Nav.py) or vlfm (VLFM_Nav.py; needs
-                                    scripts/launch_vlfm_servers.sh)
+  --nav-base NAME                   psgnav (default), cow (AsymNav environment), or vlfm (needs
+                                    scripts/launch_perception_servers.sh). CoW: E1 or passive confirmation.
   --timestamp NAME                  Result directory id; required again with --resume
   --enable-relative-evidence BOOL   Relative-evidence stopping and candidate comparison (default: false)
   --relative-evidence-calibration PATH
@@ -278,7 +279,7 @@ while (( $# > 0 )); do
       INSTANCE_VERIFICATION_PROMPT="$2"
       shift 2
       ;;
-    --vlfm-gate-only|--instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
+    --vlfm-verification-radius-m|--vlfm-gate-only|--instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
       require_option_value "$1" "${2:-}"
       ablation_name="${1#--}"
       ablation_name="${ablation_name//-/_}"
@@ -394,6 +395,10 @@ normalize_bool_var INSTANCE_COLLECT_ONLY
 normalize_bool_var INSTANCE_VERIFICATION_RECORD_INPUTS
 normalize_bool_var ENABLE_CANDIDATE_APPROACH
 normalize_bool_var VLFM_GATE_ONLY
+if [[ -n "${VLFM_VERIFICATION_RADIUS_M:-}" && "$NAV_BASE" != vlfm ]]; then
+  echo '--vlfm-verification-radius-m requires VLFM' >&2
+  exit 2
+fi
 if [[ "$VLFM_GATE_ONLY" == true && "$NAV_BASE" != vlfm ]]; then
   echo 'VLFM_GATE_ONLY requires VLFM' >&2
   exit 2
@@ -431,7 +436,8 @@ require_rag_mode RAG_MODE
 case "$NAV_BASE" in
   psgnav) nav_entry=PSG_Nav.py ;;
   vlfm) nav_entry=VLFM_Nav.py ;;
-  *) echo "NAV_BASE must be psgnav or vlfm, got: ${NAV_BASE}" >&2; exit 2 ;;
+  cow) nav_entry=nav_bases/cow_runtime.py ;;
+  *) echo "NAV_BASE must be psgnav, vlfm or cow, got: ${NAV_BASE}" >&2; exit 2 ;;
 esac
 case "$VLM" in
   qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct) ;;
@@ -483,7 +489,7 @@ export ENABLE_RELATIVE_EVIDENCE RELATIVE_EVIDENCE_CALIBRATION RELATIVE_EVIDENCE_
 export RELATIVE_EVIDENCE_EARLY_STOP RELATIVE_EVIDENCE_PAIRWISE RELATIVE_EVIDENCE_DROP_REJECTED
 export RAG_MODE
 export VLM
-export NAV_BASE VLFM_GATE_ONLY
+export NAV_BASE VLFM_GATE_ONLY VLFM_VERIFICATION_RADIUS_M
 case "$VLM" in
   qwen3.5-flash)
     export QWEN_MODEL_NAME=qwen3.5-flash
@@ -516,6 +522,9 @@ try:
     if os.environ['NAV_BASE'] == 'vlfm':
         from nav_bases.vlfm_runtime import validate_avs_settings
         validate_avs_settings()
+    elif os.environ['NAV_BASE'] == 'cow':
+        from nav_bases.cow_runtime import validate_settings
+        validate_settings()
     else:
         validate_instance_ablation()
 except ValueError as exc:
@@ -567,6 +576,7 @@ fi
 
 if (( check_only )); then
   "$psgnav_python" tools/preflight_instancenav.py --config "$nav_config" --expected-episodes "$total"
+  if [[ "$NAV_BASE" == vlfm ]]; then echo "VLFM_VERIFICATION_RADIUS_M: ${VLFM_VERIFICATION_RADIUS_M:-4}"; fi
   echo "LANDMARK_COMPARISON_REPEATS: ${LANDMARK_COMPARISON_REPEATS}"
   echo "LANDMARK_COMPARISON_WORKERS: ${LANDMARK_COMPARISON_WORKERS}"
   echo "ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION: ${ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION}"
