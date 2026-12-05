@@ -37,6 +37,10 @@ class ModelRequestError(RuntimeError):
         self.retry_exhausted = bool(retry_exhausted)
 
 
+class InputImageRejectedError(ModelRequestError):
+    """The provider explicitly rejected an input image during content inspection."""
+
+
 class ModelOutputTruncatedError(ModelRequestError):
     """The caller may reduce its batch rather than accepting partial evidence."""
 
@@ -445,6 +449,11 @@ class ModelClient:
                     elif not response.ok:
                         if response.status_code == 400:
                             self._log_http_400(payload, response, attempt + 1)
+                            body = self._response_body(response)
+                            detail = body.get('error') if isinstance(body, dict) else None
+                            if (isinstance(detail, dict) and detail.get('code') == 'data_inspection_failed'
+                                    and 'input image' in str(detail.get('message', '')).lower()):
+                                raise InputImageRejectedError(self._response_error(response))
                         raise ModelRequestError(self._response_error(response) + '; check endpoint, key and model')
                     else:
                         try:

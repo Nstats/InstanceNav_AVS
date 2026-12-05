@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import hashlib
 import json
+import subprocess
+import sys
 import threading
 import time
 
@@ -14,7 +16,7 @@ _REAL_SLEEP = time.sleep
 from PIL import Image
 import pytest
 
-from utils.model_client import ModelClient, ModelOutputTruncatedError, ModelRequestError
+from utils.model_client import InputImageRejectedError, ModelClient, ModelOutputTruncatedError, ModelRequestError
 
 
 @pytest.fixture
@@ -114,6 +116,59 @@ def test_openrouter_requires_its_own_key(monkeypatch):
         ModelClient()
 
 
+def test_verifier_payload_matches_qwen_across_providers(endpoint, monkeypatch):
+    base = os.environ['DASHSCOPE_BASE_URL']
+    monkeypatch.setenv('POE_BASE_URL', base.removesuffix('/v1'))
+    monkeypatch.setenv('POE_API_KEY', 'poe-test-key')
+    monkeypatch.setenv('SILICONFLOW_BASE_URL', base)
+    monkeypatch.setenv('SILICONFLOW_API_KEY', 'sf-test-key')
+    monkeypatch.setenv('INSTANCE_VERIFICATION_PROMPT', 'match_visible_evidence')
+    monkeypatch.setenv('PSGNAV_API_MAX_TOKENS', '4096')
+    run = """
+import numpy as np
+from utils.model_client import ModelClient
+from utils.instance_verifier import verify_candidate_decisions
+
+client = ModelClient()
+frame = np.zeros((30, 40, 3), dtype=np.uint8)
+answers = verify_candidate_decisions(client, frame, [[1, 1, 6, 6], [12, 12, 18, 18]], 'chair',
+                                     {'intrinsic_attributes': 'Red seat.'}, log_context={'stage': 'goal_confirmation'})
+assert answers == ['no', 'yes']
+"""
+    expected = None
+    for backend, model, key in (
+            ('openai', 'qwen3.5-flash', 'test-key'),
+            ('siliconflow', 'Qwen/Qwen3-VL-8B-Instruct', 'sf-test-key'),
+            ('openai', 'deepseek-v4.1-flash', 'test-key'),
+            ('openai', 'gpt-4o', 'poe-test-key')):
+        # Exercise both formatting retries, including the JSON-object fallback.
+        endpoint['responses'] = [
+            (200, {'choices': [{'message': {'content': answer}}]})
+            for answer in ('yes', '{"matches":[]}', '{"matches":["no","yes"]}')]
+        start = len(endpoint['calls'])
+        vlm = model.split('/')[-1].lower()
+        subprocess.run(['bash', '-ec', '''
+            source scripts/eval_workers.sh
+            configure_eval_vlm "$1"
+            if [[ "$1" == gpt-4o ]]; then configure_poe_api "$2" "$PSGNAV_ENV_FILE"; fi
+            exec "$2" -c "$3"
+        ''', 'test', vlm, sys.executable, run], check=True)
+        requests = [dict(body) for body in endpoint['calls'][start:]]
+        assert [r['response_format']['type'] for r in requests] == ['json_schema', 'json_schema', 'json_object']
+        for body, headers in zip(requests, endpoint['headers'][start:]):
+            assert headers['authorization'] == 'Bearer ' + key
+            assert body.pop('model') == model
+            if backend == 'openai':
+                assert body.pop('enable_thinking') is False
+            else:
+                assert 'enable_thinking' not in body
+            assert body['temperature'] == 0 and body['stream'] is False and body['max_tokens'] == 4096
+        if expected is None:
+            expected = requests
+        else:
+            assert requests == expected
+
+
 def test_multimodal_rgb_and_text_share_api(endpoint):
     client=ModelClient()
     assert client.complete('text question') == 'yes'
@@ -176,6 +231,18 @@ def test_instance_verification_logs_cached_output_without_an_extra_request(endpo
     assert all(r['answer'] == answer for r in records if r['event'] == 'raw_response')
     assert len({r['verification_id'] for r in records}) == 2
     assert 'test-key' not in json.dumps(records) and 'data:image' not in json.dumps(records)
+
+
+@pytest.mark.parametrize("status,code,message,expected", [
+    (400, 'data_inspection_failed', 'Input image data may contain inappropriate content.', InputImageRejectedError),
+    (400, 'data_inspection_failed', 'Input text data may contain inappropriate content.', ModelRequestError),
+    (402, 'insufficient_quota', 'Insufficient points.', ModelRequestError),
+])
+def test_only_input_image_moderation_is_an_episode_failure(endpoint, status, code, message, expected):
+    endpoint['responses'] = [(status, {'error': {'code': code, 'message': message}})]
+    with pytest.raises(ModelRequestError) as exc:
+        ModelClient().complete('Verify the candidate.', Image.new('RGB', (8, 8)))
+    assert type(exc.value) is expected
 
 
 def test_http_400_records_the_rejected_call_without_secrets_or_image_bytes(endpoint, monkeypatch, capsys):

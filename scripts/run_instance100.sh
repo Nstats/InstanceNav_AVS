@@ -64,6 +64,7 @@ unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 #   qwen3.5-flash：当前默认；走 .env 里的 DASHSCOPE 兼容接口。
 #   gemini-2.5-flash：走 OpenRouter，模型名为 google/gemini-2.5-flash，凭据是 OPENROUTER_API_KEY。
 #   qwen3-vl-8b-instruct：走硅基流动，模型名为 Qwen/Qwen3-VL-8B-Instruct，凭据是 SILICONFLOW_API_KEY。
+#   deepseek-v4.1-flash：走与 qwen3.5-flash 相同的千问接口；gpt-4o：走 Poe。
 : "${VLM:=qwen3.5-flash}"  # --vlm
 # 物体导航底座 (--nav-base)：psgnav（默认，运行 PSG_Nav.py，行为不变）或 vlfm（运行 VLFM_Nav.py）。
 #   vlfm 需先启动 scripts/launch_perception_servers.sh。cow 使用 AsymNav 环境内的 OWL-ViT。
@@ -132,8 +133,8 @@ Options:
                                     Recheck a positive match using all its positive views
                                     Requires positive_match and instance confirmation
   --rag-mode N                      0=off, 1=collect, 2=use, 3=full (default: 0)
-  --vlm NAME                        qwen3.5-flash (default), gemini-2.5-flash, or qwen3-vl-8b-instruct
-                                    qwen3.5-flash uses the current compatible API
+  --vlm NAME                        qwen3.5-flash (default) and deepseek-v4.1-flash use the current compatible API
+                                    gpt-4o uses Poe
                                     gemini-2.5-flash uses OpenRouter
                                     qwen3-vl-8b-instruct uses SiliconFlow
   --preserve-positive-evidence-on-recovery BOOL
@@ -439,10 +440,8 @@ case "$NAV_BASE" in
   cow) nav_entry=nav_bases/cow_runtime.py ;;
   *) echo "NAV_BASE must be psgnav, vlfm or cow, got: ${NAV_BASE}" >&2; exit 2 ;;
 esac
-case "$VLM" in
-  qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct) ;;
-  *) echo "VLM must be qwen3.5-flash, gemini-2.5-flash, or qwen3-vl-8b-instruct, got: ${VLM}" >&2; exit 2 ;;
-esac
+source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
+configure_eval_vlm "$VLM"
 if [[ "$ENABLE_INSTANCE_CONFIRMATION" == true && "$PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY" == true && "$INSTANCE_CONFIRMATION_MODE" != positive_match ]]; then
   echo 'PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY requires INSTANCE_CONFIRMATION_MODE=positive_match and ENABLE_INSTANCE_CONFIRMATION=true' >&2
   exit 2
@@ -456,7 +455,6 @@ if [[ "$INSTANCE_COLLECT_ONLY" == true && "$ENABLE_POST_CONFIRMATION_CONTRADICTI
   exit 2
 fi
 # Apply the default only to the launcher, never to its single-GPU workers.
-source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
 configure_queue_workers "$worker_gpu"
 if [[ -n "${worker_gpu}" ]]; then
   if [[ -z "${work_queue}" || -z "${user_timestamp}" ]]; then
@@ -490,20 +488,6 @@ export RELATIVE_EVIDENCE_EARLY_STOP RELATIVE_EVIDENCE_PAIRWISE RELATIVE_EVIDENCE
 export RAG_MODE
 export VLM
 export NAV_BASE VLFM_GATE_ONLY VLFM_VERIFICATION_RADIUS_M
-case "$VLM" in
-  qwen3.5-flash)
-    export QWEN_MODEL_NAME=qwen3.5-flash
-    export PSGNAV_MODEL_BACKEND=openai
-    ;;
-  gemini-2.5-flash)
-    export QWEN_MODEL_NAME=google/gemini-2.5-flash
-    export PSGNAV_MODEL_BACKEND=openrouter
-    ;;
-  qwen3-vl-8b-instruct)
-    export QWEN_MODEL_NAME=Qwen/Qwen3-VL-8B-Instruct
-    export PSGNAV_MODEL_BACKEND=siliconflow
-    ;;
-esac
 
 script_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$script_path")/.."
@@ -555,6 +539,7 @@ if 'weights_only' not in inspect.signature(torch.load).parameters:
 PY
 
 export PSGNAV_ENV_FILE="$PWD/.env"
+if [[ "$VLM" == gpt-4o ]]; then configure_poe_api "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
 export PSGNAV_API_CONCURRENCY=8
 export PSGNAV_API_MAX_TOKENS=4096
 export PSGNAV_API_CACHE_SIZE=4096

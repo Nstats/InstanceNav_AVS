@@ -168,7 +168,7 @@ def heartbeat(path, gpu, *, dataset_index, current_steps, measured_steps, measur
 
 
 def finish_episode(path, gpu, dataset_index, *, measured_steps, measured_step_seconds,
-                    success, spl, softspl, distance_to_goal, num_steps, goal):
+                    success, spl, softspl, distance_to_goal, num_steps, goal, termination=None):
     path = Path(path)
     gpu = int(gpu)
     dataset_index = int(dataset_index)
@@ -184,6 +184,8 @@ def finish_episode(path, gpu, dataset_index, *, measured_steps, measured_step_se
             'num_steps': int(num_steps),
             'goal': None if goal is None else str(goal),
         })
+        if termination:
+            assignment['termination'] = termination
         workers, _previous = _worker_slot(state, gpu)
         workers[str(gpu)] = {
             'dataset_index': None,

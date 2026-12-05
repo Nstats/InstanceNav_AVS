@@ -13,7 +13,9 @@ import argparse
 import ast
 import csv
 import json
+import math
 import random
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -35,6 +37,106 @@ def load_rows(root):
 
 def target_of(row):
     return Path(str(row['scene_id'])).name, str(row.get('goal_object_id'))
+
+
+def scoring_evidence(root, info, rows):
+    """Match the merged result to its completed worker attempt and its first and last actions."""
+    schedule = json.loads((root / 'schedule.json').read_text())
+    done = [a for a in schedule['assignments'] if a['status'] == 'done']
+    workers = {a['dataset_index']: int(a['gpu']) for a in done}
+    indexed = {r['dataset_index']: r for r in rows}
+    if not (len(rows) == len(done) == info['total'] and workers.keys() == indexed.keys() == set(range(len(rows)))):
+        raise ValueError(f'{root}: incomplete or duplicate episodes')
+    evidence = {}
+    logs = Path(__file__).resolve().parents[1] / 'outputs'
+    for worker in set(workers.values()):
+        log = logs / f"coin_{info['timestamp']}_gpu{worker}.log"
+        row = None
+        with log.open('rb') as stream:
+            for line in stream:
+                if line.startswith(b'[Run Header] '):
+                    row = None
+                elif line.startswith(b'[Schedule] event=claim '):
+                    claim = dict(re.findall(r'(\w+)=(\S+)', line.decode()))
+                    index = int(claim['dataset_index'])
+                    row = indexed[index] if workers[index] == worker else None
+                    first = last = None
+                    if row is not None:
+                        if any(claim[k] != str(row[k]) for k in ('scene_id', 'episode_id', 'goal_object_id')):
+                            raise ValueError(f'{log}: episode identity mismatch at index {index}')
+                        evidence.pop(index, None)
+                elif row is not None and line.startswith(b'[Step] '):
+                    last = line[7:]
+                    if first is None:
+                        first = json.loads(last)
+                elif row is not None and line.startswith(b'[EpisodeEnd] '):
+                    end = json.loads(line.partition(b'] ')[2])
+                    if (all(end[k] == row[k] for k in ('dataset_index', 'num_steps', 'success', 'spl', 'softspl'))
+                            and end['final_dtg_gt'] == round(row['distance_to_goal'], 3)):
+                        if end['termination'] == row.get('termination') == 'input_image_rejected':
+                            evidence[index] = (False, first)
+                            row = None
+                            continue
+                        final = json.loads(last)
+                        stopped = final['action'] == 0
+                        if (first['dataset_index'] != index or final['dataset_index'] != index
+                                or final['atomic_steps'] != row['num_steps']
+                                or end['termination'] != ('stop_called' if stopped else 'step_limit')):
+                            raise ValueError(f'{log}: inconsistent terminal action at index {index}')
+                        evidence[index] = (stopped, first)
+                    row = None
+    if evidence.keys() != indexed.keys():
+        raise ValueError(f'{root}: missing matching episode logs for {sorted(indexed.keys() - evidence.keys())}')
+    return evidence
+
+
+def rescore_1m(root):
+    """Score the original STOP actions; use the logged SoftSPL to recover path efficiency."""
+    info = json.loads((root / 'run_info.json').read_text())
+    if info['protocol'] != 'coin-official' or not (root / 'experiment_0/results.txt').is_file():
+        raise ValueError(f'{root}: expected merged 0.25 m CoIN results')
+    rows = load_rows(root)
+    evidence = scoring_evidence(root, info, rows)
+    successes = 0
+    lower_sum = upper_sum = 0.0
+    for row in rows:
+        index = row['dataset_index']
+        stopped, first = evidence[index]
+        distance = row['distance_to_goal']
+        if not math.isfinite(distance) or distance < 0 or bool(row['success']) != (stopped and distance < 0.25):
+            raise ValueError(f'{root}: cannot reproduce original success at index {index}')
+        if not stopped or distance >= 1:
+            continue
+        successes += 1
+        # First action is an in-place turn. Its DTG is the initial geodesic distance,
+        # rounded to 0.001 m. Habitat SoftSPL = max(0, 1 - final/initial) * efficiency.
+        start = first['dtg_gt']
+        if (first['policy_step'] != 1 or first['primitives'] != 1 or first['action'] not in (2, 3)
+                or start - 0.0005 <= distance or not 0 < row['softspl'] <= 1):
+            raise ValueError(f'{root}: cannot recover path efficiency at index {index}')
+        lower = row['softspl'] / (1 - distance / (start + 0.0005))
+        upper = min(1.0, row['softspl'] / (1 - distance / (start - 0.0005)))
+        if lower > upper + 1e-9:
+            raise ValueError(f'{root}: invalid path efficiency at index {index}')
+        if row['success']:
+            if not lower - 1e-9 <= row['spl'] <= upper + 1e-9:
+                raise ValueError(f'{root}: cannot reproduce original SPL at index {index}')
+            lower = upper = row['spl']
+        lower_sum += lower
+        upper_sum += upper
+
+    n = len(rows)
+    bounds = [value * 100 / n for value in (lower_sum, upper_sum)]
+    if round(bounds[0], 2) != round(bounds[1], 2):
+        raise ValueError(f'{root}: SPL is ambiguous at two decimal places: {bounds}')
+    report = {'run': info['timestamp'], 'split': info['split'], 'episodes': n,
+              'successes_025m': int(sum(r['success'] for r in rows)), 'successes_1m': successes,
+              'sr_025m_pct': sum(r['success'] for r in rows) * 100 / n,
+              'spl_025m_pct': sum(r['spl'] for r in rows) * 100 / n,
+              'sr_1m_pct': successes * 100 / n, 'spl_1m_pct': round(bounds[0], 2),
+              'spl_1m_pct_rounding_bounds': bounds}
+    (root / 'summary_1m.json').write_text(json.dumps(report, indent=2) + '\n')
+    return report
 
 
 def bootstrap_sr(rows, reps=2000, seed=0):
@@ -66,7 +168,9 @@ def summarize(root):
         summary[name] = round(sum(values) / len(values), 4) if values else None
     interval = bootstrap_sr(rows)
     summary['success_ci95_target_bootstrap'] = None if interval is None else [round(v, 4) for v in interval]
-    # Rows carry no termination field; an episode shorter than the 500-step budget ended by STOP.
+    rejected = sum(r.get('termination') == 'input_image_rejected' for r in rows)
+    if rejected:
+        summary['input_image_rejected'] = rejected
     summary['ended_before_step_limit'] = sum(int(r.get('num_steps', 0)) < 500 for r in rows)
     collection = info.get('evaluation_kind') == 'collection' or info.get('switches', {}).get('INSTANCE_COLLECT_ONLY') == 'true'
     summary['evaluation_kind'] = 'collection' if collection else 'navigation'
@@ -90,8 +194,15 @@ def summarize(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('results_roots', nargs='+')
+    parser.add_argument('--rescore-1m', action='store_true',
+                        help='rescore completed CoIN trajectories offline and write summary_1m.json')
     args = parser.parse_args()
     for root in args.results_roots:
+        if args.rescore_1m:
+            r = rescore_1m(Path(root))
+            print(f"{r['split']}: {r['successes_025m']} -> {r['successes_1m']}/{r['episodes']}, "
+                  f"1 m SR={r['sr_1m_pct']:.2f}% SPL={r['spl_1m_pct']:.2f}%")
+            continue
         s = summarize(root)
         ci = s['success_ci95_target_bootstrap']
         missing = '' if s['expected_episodes'] in (None, s['episodes']) else f' (expected {s["expected_episodes"]})'

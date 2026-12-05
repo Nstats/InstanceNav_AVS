@@ -243,7 +243,10 @@ def main():
                                      for k, v in PROTOCOL.items()}, default=str))
     from configs.dataset_categories import coin_policy_categories
     if os.environ.get('NAV_BASE') == 'cow':
-        print('Policy: CoW / OWL-ViT target category, native FBE approach and STOP')
+        from configs.navigation_config import instance_confirmation_enabled
+        navigation = ('AsymNav verified-target approach/STOP and frontier recovery after non-yes' if instance_confirmation_enabled()
+                      else 'native FBE approach and STOP')
+        print(f'Policy: CoW / OWL-ViT target category, {navigation}')
     else:
         print('Policy: ' + json.dumps({**coin_policy_categories(),
               'stop_distance_m': config.TASK.STOP_DISTANCE,

@@ -19,6 +19,9 @@ from utils.runtime_config import config_summary
 # Native CoW detector and depth projection both use a 224 x 224 grid.
 GRID = 224
 ACTIONS = {'Stop': 0, 'MoveAhead': 1, 'RotateLeft': 2, 'RotateRight': 3}
+CONFIRMED_STOP_M = 0.9
+BLOCKED_MOVE_M = 0.05
+BLOCKED_EXPLORE_ATTEMPTS = 3
 
 
 class CameraGrid:
@@ -54,8 +57,12 @@ class VerifiedTargets:
         self.camera = camera
         self.context = context
         self.decision = AVSDecision(verify, log=self.log_decision)
+        self.native_explore = policy.explore
         self.native_fill = policy.fbe._fill_occupied
         self.native_reset = policy.fbe.reset
+        self.after_non_yes = False
+        self.reset_frontiers()
+        self.reset_approach()
         policy.localize_object = self.tag_boxes
         policy.fbe._fill_occupied = self.fill_occupied
         policy.fbe.reset = self.reset_map
@@ -66,7 +73,157 @@ class VerifiedTargets:
 
     def reset_map(self):
         self.decision.withdraw('target_map_cleared', self.context())
+        # Frontier coordinates belong to the old map. The last answer still
+        # belongs to this episode, even if native exploration has to rescan.
+        self.reset_frontiers()
+        self.reset_approach()
         self.native_reset()
+
+    def reset_frontiers(self):
+        self.frontier = None
+        self.explore_departure = None
+        self.blocked_forwards = 0
+        self.stall_position = None
+        self.skipped_frontiers = set()
+
+    def plan_alternate(self):
+        fbe = self.policy.fbe
+        for point in tuple(fbe.exploration_targets):
+            if point in self.skipped_frontiers or point in fbe.visited_frontiers:
+                continue
+            # Ask the native A* and local planner for an actual movement plan.
+            # If one point is disconnected or has no executable step, try the next.
+            fbe.exploration_targets = [point]
+            actions = fbe.actions_toward_next_frontier()
+            if actions:
+                self.policy.action_queue.extend(actions)
+                self.frontier = point
+                return
+        self.frontier = None
+        fbe.exploration_targets = []  # Native explore will rescan.
+
+    def explore(self, observations, attention):
+        from src.models.exploration.frontier_based_exploration import VoxelType
+
+        policy, fbe = self.policy, self.policy.fbe
+        gps = np.asarray(observations['gps'])
+        if self.explore_departure is not None:
+            moved = np.linalg.norm(gps - self.explore_departure)
+            self.blocked_forwards = self.blocked_forwards + 1 if moved < BLOCKED_MOVE_M else 0
+            self.explore_departure = None
+        if self.stall_position is not None and np.linalg.norm(gps - self.stall_position) >= 2 * fbe.forward_dist:
+            self.stall_position = None
+            self.skipped_frontiers.clear()
+
+        stalled_frontier = None
+        if self.after_non_yes and self.blocked_forwards >= BLOCKED_EXPLORE_ATTEMPTS and self.frontier is not None:
+            stalled_frontier = self.frontier
+            self.skipped_frontiers.add(stalled_frontier)
+            self.skipped_frontiers.update(fbe._get_neighbors_twentyfour(stalled_frontier))
+            self.stall_position = gps.copy()
+            self.blocked_forwards = 0
+            policy.action_queue.clear()
+
+        if not policy.action_queue and self.skipped_frontiers:
+            self.plan_alternate()
+        native_planning = not policy.action_queue
+        action = self.native_explore(observations, attention)
+        if native_planning:
+            # CoW marks the chosen A* path DBG. The first unvisited frontier on
+            # this path in native priority order is the one it actually selected.
+            self.frontier = next((p for p in fbe.exploration_targets
+                                  if p not in fbe.visited_frontiers and p in fbe.voxels
+                                  and fbe.voxels.nodes[p]['voxel_type'] == VoxelType.DBG), None)
+        if stalled_frontier is not None:
+            self.log_decision('cow_non_yes_exploration_replan', context=self.context(),
+                              from_frontier=list(map(int, stalled_frontier)),
+                              to_frontier=list(map(int, self.frontier)) if self.frontier is not None else None)
+        if self.after_non_yes and action == 'MoveAhead':
+            self.explore_departure = gps.copy()
+        return action
+
+    def reset_approach(self):
+        self.detouring = False
+        self.previous_gps = None
+        self.departure = None
+        self.blocked = defaultdict(int)
+        self.visits = defaultdict(int)
+
+    def navigate(self, observations, attention):
+        """Called by CoW after updating its map and switching to a verified ROI."""
+        fbe = self.policy.fbe
+        roi, approach_cell = fbe.roi_targets[0]
+        position = fbe.camera_to_agent[[0, 2], 3].numpy()
+        target = np.array([roi[0], roi[2]]) * fbe.voxel_size_m
+        distance = float(np.linalg.norm(position - target))
+        queue = self.policy.action_queue
+        if distance < CONFIRMED_STOP_M:
+            queue.clear()
+            self.log_decision('cow_verified_stop', context=self.context(), distance_m=round(distance, 3))
+            return 'Stop'
+
+        gps = np.asarray(observations['gps'])
+        cell = tuple(np.rint(position / fbe.voxel_size_m).astype(int))
+        step_angle = math.radians(fbe.rotation_deg)
+        heading = math.atan2(float(fbe.lookat_direction[0]), float(fbe.lookat_direction[2]))
+        directions = round(2 * math.pi / step_angle)
+        heading_bin = round(heading / step_angle) % directions
+        reason = None
+        if self.departure is not None:
+            if np.linalg.norm(gps - self.previous_gps) < BLOCKED_MOVE_M:
+                self.blocked[self.departure] += 1
+                reason = 'forward_blocked'
+                queue.clear()
+            else:
+                self.visits[cell] += 1
+        self.departure = None
+        self.previous_gps = gps.copy()
+
+        if not queue and not self.detouring and reason is None:
+            plan = fbe.action_towards_next_roi()
+            # A native short path returns a lone left turn or STOP even without
+            # a usable approach point. A real movement plan contains MoveAhead.
+            if 'MoveAhead' in plan:
+                queue.extend(plan)
+            else:
+                reason = 'no_approach_step'
+        if reason and not self.detouring:
+            self.detouring = True
+            self.log_decision('cow_verified_replan', context=self.context(), reason=reason,
+                              distance_m=round(distance, 3))
+        if not queue:
+            queue.extend(self.detour_actions(fbe, position, target, approach_cell, cell,
+                                             heading, heading_bin, step_angle, directions))
+        action = queue.pop(0)
+        if action == 'MoveAhead':
+            self.departure = (cell, heading_bin)
+        return action
+
+    def detour_actions(self, fbe, position, target, approach_cell, cell, heading,
+                       heading_bin, step_angle, directions):
+        """Choose a different physical departure while retaining the verified goal."""
+        import networkx as nx
+        from src.models.exploration.frontier_based_exploration import VoxelType
+
+        graph = fbe.voxels
+        routes = (nx.single_source_dijkstra_path_length(graph, approach_cell, weight='weight')
+                  if approach_cell in graph else {})
+        options = []
+        for turns in range(-(directions // 2), (directions + 1) // 2):
+            angle = heading + turns * step_angle
+            endpoint = position + fbe.forward_dist * np.array([math.sin(angle), math.cos(angle)])
+            x, z = np.rint(endpoint / fbe.voxel_size_m).astype(int)
+            node = (x, fbe.floor_height_vox, z)
+            occupied = (node in graph and
+                        graph.nodes[node]['voxel_type'] in (VoxelType.OCCUPIED, VoxelType.WALL))
+            remaining = (routes[node] * fbe.voxel_size_m if node in routes
+                         else np.linalg.norm(endpoint - target))
+            key = (cell, (heading_bin + turns) % directions)
+            cost = remaining + self.visits.get((x, z), 0) * fbe.forward_dist
+            options.append(((self.blocked.get(key, 0), occupied, node not in routes,
+                             cost, abs(turns)), turns))
+        turns = min(options)[1]
+        return ['RotateLeft' if turns > 0 else 'RotateRight'] * abs(turns) + ['MoveAhead']
 
     def tag_boxes(self, observations):
         from src.models.localization.clip_owl import post_process
@@ -121,7 +278,15 @@ class VerifiedTargets:
             for box in self.boxes[tag]:
                 proposals.append(Proposal(box, cloud, distance))
                 positions.append(index)
-        for selected in self.decision.select(proposals, self.rgb, self.context()):
+        previous_calls = self.decision.verification_calls
+        accepted = self.decision.select(proposals, self.rgb, self.context())
+        if self.decision.verification_calls != previous_calls:
+            # Only an actual answered request arms recovery. With multiple boxes
+            # any yes wins; merely seeing no eligible proposal is not feedback.
+            self.after_non_yes = not accepted
+            if accepted:
+                self.reset_frontiers()
+        for selected in accepted:
             confidence[positions[selected]] = 1
         return self.native_fill(voxels, confidence, heights, floor_mask)
 
@@ -158,6 +323,8 @@ class CoWNavAgent:
         if settings['avs']:
             self.model_client = get_model_client(getattr(args, 'server_port', None))
             self.gate = VerifiedTargets(self.policy, self.camera, self.verify, self.context)
+            self.policy.exploit = self.gate.navigate
+            self.policy.explore = self.gate.explore
         else:
             detect = self.policy.localize_object
             self.policy.localize_object = lambda obs: self.camera.align_attention(detect(obs))
@@ -170,7 +337,10 @@ class CoWNavAgent:
                   owlvit_revision=OWLVIT_REVISION, detector_threshold=threshold, avs=settings,
                   verification_distance_m=4.0 if settings['avs'] else None,
                   verification_prompt=os.environ.get('INSTANCE_VERIFICATION_PROMPT'), vlm=os.environ.get('VLM'),
-                  max_episode_steps=task_config.ENVIRONMENT.MAX_EPISODE_STEPS, habitat_config=config_summary(task_config))
+                  max_episode_steps=task_config.ENVIRONMENT.MAX_EPISODE_STEPS, habitat_config=config_summary(task_config),
+                  **({'verified_stop_m': CONFIRMED_STOP_M,
+                      'non_yes_blocked_attempts': BLOCKED_EXPLORE_ATTEMPTS,
+                      'blocked_move_m': BLOCKED_MOVE_M} if self.gate else {}))
 
     def context(self):
         return dict(episode=self.count_episodes, step=self.total_steps, category=self.obj_goal,
@@ -199,6 +369,7 @@ class CoWNavAgent:
         self.found_goal = False
         self.full_pose = None
         if self.gate:
+            self.gate.after_non_yes = False
             self.gate.decision.reset()
         self.policy.reset()
         self.policy.action_queue = []
@@ -220,6 +391,8 @@ class CoWNavAgent:
         valid = (raw > self.depth.MIN_DEPTH) & (raw < self.depth.MAX_DEPTH)
         inputs = dict(rgb=observations['rgb'], depth=np.where(valid, raw, 0).astype(np.float32, copy=False),
                       object_goal=self.dataset_goal_category)
+        if self.gate:
+            inputs['gps'] = observations['gps']
         self.total_steps += 1
         self.frame_answers = {}
         # Upstream's projector assumes a square camera. Scope the calibrated projector
@@ -234,7 +407,6 @@ class CoWNavAgent:
         self.found_goal_times += int(self.found_goal)
         if self.gate and not self.found_goal:
             self.gate.decision.withdraw('target_map_cleared', self.context())
-        # Odometry sensors are used here only for the shared benchmark's trajectory log.
         x, y = observations['gps']
         heading = float(np.asarray(observations['compass']).reshape(-1)[0])
         self.full_pose = np.array([x, y, np.rad2deg(heading)])

@@ -316,7 +316,7 @@ def _log_episode_end(*, env, agent, raw, tracker, termination, num_steps,
                   episode=getattr(agent, 'count_episodes', None),
                   termination=termination,
                   num_steps=num_steps,
-                  num_policy_steps=getattr(agent, 'total_steps', None),
+                  num_policy_steps=raw.get('num_policy_steps', getattr(agent, 'total_steps', None)),
                   success=raw.get('success'), spl=raw.get('spl'),
                   softspl=raw.get('softspl'),
                   final_dtg_gt=(round(float(raw['distance_to_goal']), 3)
@@ -724,8 +724,9 @@ class Benchmark:
             defer_episode, finish_episode, heartbeat, note_episode, claim_next,
             read_schedule, set_max_episode_steps, summary_line, write_tasks_file,
         )
-        from utils.model_client import ModelRequestError
+        from utils.model_client import InputImageRejectedError, ModelRequestError
 
+        score_image_rejection = os.environ.get('EVAL_FAIL_ON_IMAGE_REJECTION') == '1'
         gpu = getattr(agent.args, 'worker_gpu', None)
         if gpu is None or int(gpu) < 0:
             raise ValueError('--work-queue requires a non-negative --worker-gpu')
@@ -793,10 +794,18 @@ class Benchmark:
                 tracker = _GoalVisibilityTracker(self._env, goal_object_id,
                                                  gpu=gpu, dataset_index=index)
                 last_policy_action = None
+                termination = None
+                completed_policy_steps = 0
                 try:
                     while not self._env.episode_over:
                         step_started = time.perf_counter()
-                        action = agent.act(observations)
+                        try:
+                            action = agent.act(observations)
+                        except InputImageRejectedError:
+                            if not score_image_rejection:
+                                raise
+                            termination = 'input_image_rejected'
+                            break
                         executed_actions = 0
                         for primitive in expand_atomic_actions(action, atomic_actions):
                             observations = self._env.step(primitive)
@@ -804,6 +813,7 @@ class Benchmark:
                             if self._env.episode_over:
                                 break
                         episode_steps = self._env._elapsed_steps if atomic_actions else agent.total_steps
+                        completed_policy_steps = agent.total_steps
                         current_metrics = self._env.get_metrics()
                         agent.update_metrics(current_metrics)
                         tracker.update(observations)
@@ -827,9 +837,13 @@ class Benchmark:
                                 f'episode_steps={episode_steps} seconds_per_step={mean_step:.3f}',
                                 flush=True,
                             )
-                    raw = self._env.get_metrics()
-                    episode_steps = self._env._elapsed_steps if atomic_actions else agent.total_steps
+                    raw = dict(self._env.get_metrics())
+                    episode_steps = self._env._elapsed_steps if atomic_actions else completed_policy_steps
+                    if termination:
+                        raw.update(success=0.0, spl=0.0)
                     stored = dict(raw)
+                    if termination:
+                        stored['termination'] = termination
                     stored['episode_id'] = episode_id
                     stored['scene_id'] = scene_id
                     stored['goal_object_id'] = goal_object_id
@@ -838,11 +852,11 @@ class Benchmark:
                     stored['num_steps'] = episode_steps
                     stored['dataset_index'] = index
                     if atomic_actions:
-                        stored['num_policy_steps'] = agent.total_steps
+                        stored['num_policy_steps'] = completed_policy_steps
                         stored['step_unit'] = 'atomic_action'
                     _log_episode_end(env=self._env, agent=agent, raw=stored,
                                      tracker=tracker,
-                                     termination=_termination_reason(self._env, last_policy_action),
+                                     termination=termination or _termination_reason(self._env, last_policy_action),
                                      num_steps=episode_steps, gpu=gpu, dataset_index=index)
                     self._upsert_result(all_metrics, stored)
                     self._write_result_rows(results_file, all_metrics)
@@ -856,6 +870,7 @@ class Benchmark:
                         distance_to_goal=raw['distance_to_goal'],
                         num_steps=episode_steps,
                         goal=stored['goal'],
+                        termination=termination,
                     )
                     print(
                         f'[Schedule] event=done gpu={gpu} dataset_index={index} '

@@ -74,7 +74,7 @@ VARIANTS = {
 }
 # Model behind every call (exploration and verification), as run_instance100.sh --vlm accepts it.
 # The default keeps the existing presets unchanged; another VLM is a separate comparison batch.
-VLMS = ('qwen3.5-flash', 'gemini-2.5-flash', 'qwen3-vl-8b-instruct')
+VLMS = ('qwen3.5-flash', 'gemini-2.5-flash', 'qwen3-vl-8b-instruct', 'gpt-4o', 'deepseek-v4.1-flash')
 # Preserve the historical settings identity (missing NAV_BASE = PSG-Nav) for resume.
 NAV_BASES = ('psgnav', 'vlfm', 'cow')
 COW_SOURCES = {'nav_bases/cow_agent.py', 'nav_bases/cow_runtime.py'}

@@ -11,7 +11,7 @@ from tools.eval_schedule import (
     claim_next, dual_progress_line, finish_episode, init_schedule,
     merge_worker_results, read_schedule, requeue_running, update_schedule,
 )
-from utils.model_client import ModelRequestError
+from utils.model_client import InputImageRejectedError, ModelRequestError
 
 
 def _done_metrics(**overrides):
@@ -218,6 +218,29 @@ def test_worker_jumps_to_claimed_episode_and_records_tasks(tmp_path, monkeypatch
     assert '[Schedule] event=claim gpu=0 dataset_index=2 episode_id=102 scene_id=scene2 goal_object_id=2' in logged
     assert '[Schedule] event=summary gpu=0 count=3 dataset_indices=0,1,2 episode_ids=100,101,102' in logged
     assert averages['success'] == (1.0 + 1.0 + 0.0) / 3
+
+
+@pytest.mark.parametrize('completed_steps', [0, 4])
+def test_rejected_image_scores_one_failure_and_worker_continues(tmp_path, monkeypatch, completed_steps, capsys):
+    monkeypatch.setenv('EVAL_FAIL_ON_IMAGE_REJECTION', '1')
+    act = _QueueAgent.act
+
+    def reject_one(agent, observations):
+        if agent.count_episodes == 0 and agent.total_steps == completed_steps:
+            agent.total_steps += 1  # Policy started, but its action never reached the simulator.
+            raise InputImageRejectedError('HTTP 400: data_inspection_failed')
+        return act(agent, observations)
+
+    monkeypatch.setattr(_QueueAgent, 'act', reject_one)
+    env, rows, _, _ = _run_queue(tmp_path, monkeypatch, _episodes(3))
+    assert env.seen == [0, 1, 2]
+    assert [r['success'] for r in rows] == [0, 0, 1]
+    assert rows[0]['spl'] == 0 and rows[0]['softspl'] == 0.4
+    assert rows[0]['num_steps'] == completed_steps and rows[0]['termination'] == 'input_image_rejected'
+    state = requeue_running(tmp_path / 'schedule.json')
+    assert state['pending'] == [] and all(a['status'] == 'done' for a in state['assignments'])
+    assert state['assignments'][0]['termination'] == 'input_image_rejected'
+    assert 'input_image_rejected' in capsys.readouterr().out
 
 
 class _ExhaustedAgent(_QueueAgent):

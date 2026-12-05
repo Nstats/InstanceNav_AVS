@@ -438,33 +438,28 @@ def test_launcher_selects_vlm_backend(tmp_path):
     capture = tmp_path / 'capture'
     fake_python.write_text(
         '#!/bin/bash\nprintf "%s %s %s\\n" "$VLM" "$QWEN_MODEL_NAME" "$PSGNAV_MODEL_BACKEND" >> "$SWITCH_TEST_CAPTURE"\n'
+        'if [[ "$2" == */.env ]]; then printf "%s\\n" "https://api.poe.com/v1" "test-key"; fi\n'
         'if [[ "$1" == "-" ]]; then cat >/dev/null; fi\n')
     fake_python.chmod(0o755)
     env = {**os.environ, 'PSGNAV_PYTHON': str(fake_python), 'SWITCH_TEST_CAPTURE': str(capture)}
     env.pop('VLM', None)
     env.pop('QWEN_MODEL_NAME', None)
     env.pop('PSGNAV_MODEL_BACKEND', None)
-    default = subprocess.run(['bash', 'scripts/run_instance100.sh', '--check-only'],
-                             env=env, capture_output=True, text=True)
-    assert default.returncode == 0, default.stderr
-    assert capture.read_text().splitlines() == ['qwen3.5-flash qwen3.5-flash openai'] * 2
-    assert 'VLM: qwen3.5-flash' in default.stdout
-    assert 'PSGNAV_MODEL_BACKEND: openai' in default.stdout
-    capture.write_text('')
-    selected = subprocess.run(
-        ['bash', 'scripts/run_instance100.sh', '--check-only', '--vlm', 'gemini-2.5-flash'],
-        env=env, capture_output=True, text=True)
-    assert selected.returncode == 0, selected.stderr
-    assert capture.read_text().splitlines() == ['gemini-2.5-flash google/gemini-2.5-flash openrouter'] * 2
-    assert 'QWEN_MODEL_NAME: google/gemini-2.5-flash' in selected.stdout
-    assert 'PSGNAV_MODEL_BACKEND: openrouter' in selected.stdout
-    capture.write_text('')
-    silicon = subprocess.run(
-        ['bash', 'scripts/run_instance100.sh', '--check-only', '--vlm', 'qwen3-vl-8b-instruct'],
-        env=env, capture_output=True, text=True)
-    assert silicon.returncode == 0, silicon.stderr
-    assert capture.read_text().splitlines() == ['qwen3-vl-8b-instruct Qwen/Qwen3-VL-8B-Instruct siliconflow'] * 2
-    assert 'PSGNAV_MODEL_BACKEND: siliconflow' in silicon.stdout
+    for vlm, model, backend in (
+            ('qwen3.5-flash', 'qwen3.5-flash', 'openai'),
+            ('gemini-2.5-flash', 'google/gemini-2.5-flash', 'openrouter'),
+            ('qwen3-vl-8b-instruct', 'Qwen/Qwen3-VL-8B-Instruct', 'siliconflow'),
+            ('gpt-4o', 'gpt-4o', 'openai'),
+            ('deepseek-v4.1-flash', 'deepseek-v4.1-flash', 'openai')):
+        capture.write_text('')
+        options = [] if vlm == 'qwen3.5-flash' else ['--vlm', vlm]
+        selected = subprocess.run(['bash', 'scripts/run_instance100.sh', '--check-only', *options],
+                                  env=env, capture_output=True, text=True)
+        assert selected.returncode == 0, selected.stderr
+        assert set(capture.read_text().splitlines()) == {f'{vlm} {model} {backend}'}
+        assert f'VLM: {vlm}' in selected.stdout
+        assert f'QWEN_MODEL_NAME: {model}' in selected.stdout
+        assert f'PSGNAV_MODEL_BACKEND: {backend}' in selected.stdout
     for options in [['--vlm'], ['--vlm', 'qwen3-vl-flash'], ['--vlm', 'Qwen/Qwen3-VL-8B-Instruct']]:
         result = subprocess.run(['bash', 'scripts/run_instance100.sh', *options],
                                 env=env, capture_output=True, text=True)

@@ -124,7 +124,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
   --enable-object-relations / --enable-group-llm-filter / --enable-room-llm-filter BOOL
   --enable-post-confirmation-contradiction-check / --preserve-positive-evidence-on-recovery BOOL
   --instance-collect-only BOOL, --landmark-comparison-repeats N, --landmark-comparison-workers N
-  --vlm qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct
+  --vlm qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct|gpt-4o|deepseek-v4.1-flash
   --enable-candidate-approach BOOL  Unconfirmed candidates become the navigation goal
                                     (default: true; false = A0)
   --instance-rejection-policy none|no|non_yes  (default: none) Exclude a candidate for the
@@ -278,16 +278,11 @@ case "$NAV_BASE" in
   cow) nav_entry=nav_bases/cow_runtime.py ;;
   *) fail "NAV_BASE must be psgnav, vlfm or cow, got: $NAV_BASE" ;;
 esac
-case "$VLM" in
-  qwen3.5-flash) export QWEN_MODEL_NAME=qwen3.5-flash PSGNAV_MODEL_BACKEND=openai ;;
-  gemini-2.5-flash) export QWEN_MODEL_NAME=google/gemini-2.5-flash PSGNAV_MODEL_BACKEND=openrouter ;;
-  qwen3-vl-8b-instruct) export QWEN_MODEL_NAME=Qwen/Qwen3-VL-8B-Instruct PSGNAV_MODEL_BACKEND=siliconflow ;;
-  *) fail "VLM must be qwen3.5-flash, gemini-2.5-flash, or qwen3-vl-8b-instruct, got: $VLM" ;;
-esac
+source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
+configure_eval_vlm "$VLM"
 if [[ "$subset" == 0 ]]; then subset=""; fi
 if [[ -n "$subset" && ! "$subset" =~ ^[1-9][0-9]*$ ]]; then fail '--subset expects a non-negative integer (0 = whole split)'; fi
 if [[ -n "$gpu_list" && ! "$gpu_list" =~ ^[0-9]+,[0-9]+$ ]]; then fail '--gpus expects two ids such as 0,1'; fi
-source "$(dirname "${BASH_SOURCE[0]}")/eval_workers.sh"
 configure_queue_workers "$single_gpu$worker_gpu"
 if [[ -n "$single_gpu" && ! "$single_gpu" =~ ^[0-9]+$ ]]; then fail '--gpu expects one id such as 2'; fi
 if [[ -n "$worker_gpu" && ( -z "$work_queue" || -z "$user_timestamp" ) ]]; then
@@ -311,6 +306,7 @@ psgnav_python="${PSGNAV_PYTHON:-$(command -v python || true)}"
 [[ -x "$psgnav_python" ]] || { echo 'Set PSGNAV_PYTHON to the psgnav-instance interpreter.' >&2; exit 1; }
 # Same runtime environment as scripts/run_instance100.sh.
 export PSGNAV_ENV_FILE="$PWD/.env"
+if [[ "$VLM" == gpt-4o ]]; then configure_poe_api "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
 export PSGNAV_API_CONCURRENCY=8 PSGNAV_API_MAX_TOKENS=4096 PSGNAV_API_CACHE_SIZE=4096
 export PSGNAV_EXACT_CACHE=1 PSGNAV_TF32=1 PSGNAV_TORCH_THREADS=4 PYTHONUNBUFFERED=1
 export HF_HOME="$PWD/data/huggingface"
@@ -419,7 +415,7 @@ names = ('LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANC
          'INSTANCE_VERIFICATION_PROMPT PSGNAV_API_MAX_TOKENS PSGNAV_API_CACHE_SIZE PSGNAV_EXACT_CACHE '
          'ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M '
          'DEPTH_VALID_FRACTION_GATE NAV_BASE INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE '
-         'INSTANCE_VERIFICATION_SCOPE VLFM_GATE_ONLY').split()
+         'INSTANCE_VERIFICATION_SCOPE VLFM_GATE_ONLY EVAL_FAIL_ON_IMAGE_REJECTION').split()
 info = {'dataset': 'coin', 'protocol': 'coin-official', 'nav_base': os.environ['NAV_BASE'], 'split': os.environ['RUN_INFO_SPLIT'],
         'config': os.environ['RUN_INFO_CONFIG'], 'subset': os.environ['RUN_INFO_SUBSET'] or None,
         'pool': os.environ['RUN_INFO_POOL'] or None,

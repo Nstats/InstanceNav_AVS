@@ -1,5 +1,38 @@
-# Sourced by the CoIN and InstanceNav launchers. Queue slots identify logs and
-# results; several slots can render on the same physical GPU.
+# Shared by the CoIN and InstanceNav launchers.
+configure_eval_vlm() {
+  case "$1" in
+    qwen3.5-flash|deepseek-v4.1-flash|gpt-4o) export QWEN_MODEL_NAME="$1" PSGNAV_MODEL_BACKEND=openai ;;
+    gemini-2.5-flash) export QWEN_MODEL_NAME=google/gemini-2.5-flash PSGNAV_MODEL_BACKEND=openrouter ;;
+    qwen3-vl-8b-instruct) export QWEN_MODEL_NAME=Qwen/Qwen3-VL-8B-Instruct PSGNAV_MODEL_BACKEND=siliconflow ;;
+    *) echo "Unsupported VLM: $1 (see --help for model names)" >&2; return 2 ;;
+  esac
+}
+
+# Poe accepts the same OpenAI-compatible request body as Qwen Flash. Bind the
+# endpoint and its own credential together in the selected launcher's environment.
+configure_poe_api() {
+  {
+    IFS= read -r DASHSCOPE_BASE_URL && IFS= read -r DASHSCOPE_API_KEY
+  } < <("$1" - "$2" <<'PY'
+import os
+import sys
+from dotenv import load_dotenv
+
+load_dotenv(sys.argv[1], override=False)
+key = os.environ.get('POE_API_KEY', '')
+if not key:
+    sys.exit('Set POE_API_KEY in the environment or project .env')
+base = os.environ.get('POE_BASE_URL', 'https://api.poe.com').rstrip('/')
+if not base or any(c in base or c in key for c in '\r\n'):
+    sys.exit('Invalid Poe endpoint or credential')
+print(base if base.endswith('/v1') else base + '/v1')
+print(key)
+PY
+  ) || return 2
+  export DASHSCOPE_BASE_URL DASHSCOPE_API_KEY
+}
+
+# Queue slots identify logs and results; several slots can render on the same physical GPU.
 configure_queue_workers() {
   local single_or_worker="$1"
   if [[ -n "$shared_gpu" ]]; then
