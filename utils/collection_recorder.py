@@ -47,9 +47,10 @@ def save_image(directory, image):
 def model_settings(client):
     # Explicit allowlist: never serialize the client, URL, headers or credentials.
     backend = getattr(client, 'backend', None)
+    thinking = False if backend == 'openai' and not getattr(client, 'openrouter_proxy', False) else None
     return {'backend': backend, 'model': getattr(client, 'model', None),
             'temperature': 0.0 if backend and backend != 'local' else None,
-            'enable_thinking': False if backend == 'openai' else None,
+            'enable_thinking': thinking,
             'max_tokens': getattr(client, 'max_tokens', None),
             'cache_size': getattr(client, 'cache_size', None),
             'retries': getattr(client, 'retries', None)}

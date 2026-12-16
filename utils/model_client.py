@@ -86,6 +86,13 @@ class ModelClient:
                 gpu = os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",")[0]
                 server_port = 5001 + (int(gpu) if gpu.isdigit() else 0)
             self.url = f"http://127.0.0.1:{server_port}/chat"
+        # Poe-style override: backend stays openai so multi-image checks still run,
+        # while the endpoint itself is OpenRouter. DashScope's enable_thinking is not sent.
+        self.openrouter_proxy = self.backend == "openai" and (
+            os.environ.get("PSGNAV_OPENAI_COMPAT") == "openrouter" or "openrouter.ai" in self.url)
+        if self.openrouter_proxy:
+            self.referer = os.environ.get("OPENROUTER_HTTP_REFERER", "https://localhost")
+            self.title = os.environ.get("OPENROUTER_TITLE", "psg-nav-instance")
         self.timeout = float(os.environ.get("PSGNAV_API_TIMEOUT", "45"))
         self.retries = int(os.environ.get("PSGNAV_API_RETRIES", "2"))
         self.concurrency = int(os.environ.get("PSGNAV_API_CONCURRENCY", "4"))
@@ -241,8 +248,9 @@ class ModelClient:
                 "max_tokens": self.max_tokens if max_tokens is None else max_tokens,
                 "stream": False,
             }
-            # enable_thinking is DashScope-specific. OpenRouter and SiliconFlow requests omit it.
-            if self.backend == "openai":
+            # enable_thinking is DashScope-specific. OpenRouter (native or the Poe-style
+            # proxy) and SiliconFlow requests omit it.
+            if self.backend == "openai" and not self.openrouter_proxy:
                 payload["enable_thinking"] = False
             if response_format is not None:
                 payload['response_format'] = response_format
@@ -429,7 +437,7 @@ class ModelClient:
         headers = {"Content-Type": "application/json"}
         if self.backend in {"openai", "openrouter", "siliconflow"}:
             headers["Authorization"] = "Bearer " + self.api_key
-        if self.backend == "openrouter":
+        if self.backend == "openrouter" or self.openrouter_proxy:
             headers["HTTP-Referer"] = self.referer
             headers["X-OpenRouter-Title"] = self.title
         for attempt in range(retries + 1):

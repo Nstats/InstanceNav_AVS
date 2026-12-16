@@ -208,6 +208,7 @@ def build_policy_class():
             self._rgb_fx = rgb_width / (2 * np.tan(self._rgb_fov / 2))
             self._rgb_pixel_map = rgb_pixel_map  # (rows, cols) into depth, or None
             self.avs = None            # AVSDecision when instance confirmation is on
+            self.recall = None
             self.avs_context = dict    # callable -> log context of the current step
 
         # --- HabitatMixin, unchanged in behaviour -------------------------------------
@@ -281,7 +282,42 @@ def build_policy_class():
             self._object_map.update_explored(tf_camera_to_episodic, max_depth, cone_fov)
             if self.avs.is_committed and not self._object_map.has_object(self._target_object):
                 self.avs.withdraw('target_map_cleared', self.avs_context())
+            if self.recall is not None and self._itm is self.recall and not self.avs.commit_count:
+                self.recall.observe(self.avs_context()['step'], rgb, depth, tf_camera_to_episodic, fx)
             return detections
+
+        def _explore(self, observations):
+            action = super()._explore(observations)
+            if self.recall is None or self.avs.commit_count or self.recall.used:
+                return action
+            context = self.avs_context()
+            stopping = action.item() == self._stop_action.item()
+            fallback = (self.avs.take_fallback(context['step'], stopping)
+                        if getattr(self.avs, 'fallback', None) is not None else None)
+            from utils.instance_verifier import log_instance_verification
+            if fallback is not None:
+                step, indices, cloud = fallback
+                source = dict(source='deferred', source_step=step, box_indices=indices)
+            else:
+                selected = self.recall.retrieve(context, stopping)
+                if selected is None:
+                    return action
+                view, box = selected
+                mask = self._mobile_sam.segment_bbox(view.rgb, box)
+                cloud = self.recall.localize(view, mask, self._min_depth, self._max_depth)
+                if cloud is None:
+                    log_instance_verification('recall_invalid_geometry', context=context, source_step=view.step, box=box)
+                    return action
+                source = dict(source='recall', source_step=view.step, box=box, box_indices=[])
+            # Only the returned action is executed. Discard the frontier controller state.
+            self._pointnav_policy.reset()
+            self._policy_info.pop('rho_theta', None)
+            self._object_map.clouds[self._target_object] = cloud
+            self.avs.committed = [cloud]
+            self.avs.commit_count += 1
+            goal = self._get_target_object_location(self._observations_cache['robot_xy'])
+            log_instance_verification('vlfm_commit', context=context, **source, goal_xy=goal[:2].tolist())
+            return self._pointnav(goal[:2], stop=True)
 
         def _proposal(self, box, mask, depth, tf_camera_to_episodic, min_depth, max_depth, fx, fy):
             """ObjectPointCloudMap.update_map up to the point where it stores the cloud."""
@@ -367,7 +403,19 @@ class VLFMNavAgent:
             if not self.avs_settings['gate_only']:
                 from utils.model_client import get_model_client
                 self.model_client = get_model_client(getattr(args, 'server_port', None))
-            if self.avs_settings['candidate_approach']:
+            if self.avs_settings.get('evidence_recall') or self.avs_settings.get('defer_disputed'):
+                from nav_bases.vlfm_recall import EvidenceRecall
+                self.policy.recall = EvidenceRecall(self.policy._itm, self.model_client, self.max_episode_steps,
+                                                    stop_only=self.avs_settings.get('recall_stop_only', False))
+                if self.avs_settings['evidence_recall']:
+                    self.policy._itm = self.policy.recall
+            if self.avs_settings.get('defer_disputed'):
+                from nav_bases.vlfm_recall import DeferredMatch
+                self.policy.avs = DeferredMatch(self._verify, evidence=self.policy.recall, pose=self._vote_pose,
+                                                context_check=self.avs_settings.get('context_check', False),
+                                                ground_check=self.avs_settings.get('ground_check', False),
+                                                distance_threshold=self.distance_threshold, log=log_instance_verification)
+            elif self.avs_settings['candidate_approach']:
                 from nav_bases.vlfm_approach import ApproachDecision
                 self.policy.avs = ApproachDecision(self._verify, distance_threshold=self.distance_threshold,
                                                    admission=self.avs_settings['admission'],
@@ -380,6 +428,7 @@ class VLFMNavAgent:
             elif self.avs_settings['threshold'] == 2:
                 from nav_bases.avs_decision import TwoVoteDecision
                 self.policy.avs = TwoVoteDecision(self._verify, distance_threshold=self.distance_threshold,
+                                                  view_pose=self._vote_pose if self.avs_settings.get('view_gated_vote') else None,
                                                   log=log_instance_verification)
             else:
                 self.policy.avs = AVSDecision(self._verify, distance_threshold=self.distance_threshold,
@@ -408,6 +457,12 @@ class VLFMNavAgent:
         self.metrics = {'distance_to_goal': 0., 'spl': 0., 'softspl': 0.}
 
     # --- verification -------------------------------------------------------------
+    def _vote_pose(self):
+        # full_pose is set AFTER policy.act. Use the pose of the actual RGB frame.
+        obs = self.policy._observations_cache
+        x, y = obs['robot_xy']
+        return x, y, np.rad2deg(obs['robot_heading'])
+
     def _log_context(self):
         return {'episode': self.count_episodes, 'step': self.total_steps,
                 'category': self.obj_goal, 'mode': 'instance_match', 'nav_base': self.nav_base}
@@ -437,6 +492,8 @@ class VLFMNavAgent:
         self.metrics = {'distance_to_goal': 0., 'spl': 0., 'softspl': 0.}
         if self.policy.avs is not None:
             self.policy.avs.reset()
+        if self.avs_settings.get('evidence_recall') or self.avs_settings.get('defer_disputed'):
+            self.policy.recall.reset(self.obj_goal, self.goal_attributes)
         # Open-vocabulary targets go to GroundingDINO with the target as the only class.
         self.policy._non_coco_caption = self.vlfm_target + ' .'
         scene = Path(episode.scene_id).name.replace('.basis.glb', '').replace('.glb', '')

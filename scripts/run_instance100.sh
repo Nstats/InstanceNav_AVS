@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Evaluate the fixed 100-episode InstanceNav sample, or the full official val split with --full.
+# Evaluate the fixed 100, the frozen --explore / --holdout split or all val episodes (--full).
 # Instance confirmation applies before setting candidate or confirmed goal states.
 # Choose the primary confirmation policy, then optionally recheck positive matches.
 set -euo pipefail
@@ -65,14 +65,18 @@ unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 #   gemini-2.5-flash：走 OpenRouter，模型名为 google/gemini-2.5-flash，凭据是 OPENROUTER_API_KEY。
 #   qwen3-vl-8b-instruct：走硅基流动，模型名为 Qwen/Qwen3-VL-8B-Instruct，凭据是 SILICONFLOW_API_KEY。
 #   deepseek-v4.1-flash：走与 qwen3.5-flash 相同的千问接口；gpt-4o：走 Poe。
+#   claude-opus-5.5：和 Poe 一样改写兼容接口的地址与密钥，指向 OpenRouter，模型名为 anthropic/claude-opus-5.5。
 : "${VLM:=qwen3.5-flash}"  # --vlm
 # 物体导航底座 (--nav-base)：psgnav（默认，运行 PSG_Nav.py，行为不变）或 vlfm（运行 VLFM_Nav.py）。
 #   vlfm 需先启动 scripts/launch_perception_servers.sh。cow 使用 AsymNav 环境内的 OWL-ViT。
 : "${NAV_BASE:=psgnav}"  # --nav-base
 : "${VLFM_GATE_ONLY:=false}"
+: "${VLFM_VIEW_GATED_VOTE:=false}"
 
 # 0: preflight then navigate. --check-only sets 1 and exits after validation.
 full=0
+explore=0
+holdout=0
 check_only=0
 settings_only=0  # Used by the preset launcher's --dry-run (no assets, torch or API).
 passthrough=()
@@ -94,6 +98,7 @@ Flags override those environment variables.
 
 Options:
   --vlfm-gate-only BOOL             VLFM A0G: accept eligible candidates without VLM verification
+  --vlfm-view-gated-vote BOOL       Passive VLFM two-vote only: recheck after 0.5 m or 30 deg from first yes
   --vlfm-verification-radius-m M    Verify eligible VLFM candidates closer than M metres (default: 4)
   --landmark-comparison-repeats N   Positive integer (default: 1)
   --landmark-comparison-workers N   Positive integer (default: 10)
@@ -135,6 +140,7 @@ Options:
   --rag-mode N                      0=off, 1=collect, 2=use, 3=full (default: 0)
   --vlm NAME                        qwen3.5-flash (default) and deepseek-v4.1-flash use the current compatible API
                                     gpt-4o uses Poe
+                                    claude-opus-5.5 uses OpenRouter through the same endpoint override as Poe
                                     gemini-2.5-flash uses OpenRouter
                                     qwen3-vl-8b-instruct uses SiliconFlow
   --preserve-positive-evidence-on-recovery BOOL
@@ -165,6 +171,8 @@ Options:
   --two-workers-on-gpu N            Run two queue workers on physical GPU N.
   --worker-devices A,B,...          Physical GPU for each queue slot (IDs may repeat).
   --full                            Use all 1,000 official val tasks (default: fixed 100)
+  --explore                         Use the frozen 333 development episodes (seed 77)
+  --holdout                         Use the complementary 667 validation episodes
   --check-only                      Validate inputs without navigation
   -h, --help                        Show this help
 EOF
@@ -213,6 +221,8 @@ normalize_bool_var() {
 while (( $# > 0 )); do
   case "$1" in
     --full) full=1; shift ;;
+    --explore) explore=1; shift ;;
+    --holdout) holdout=1; shift ;;
     --validate-settings-only)
       settings_only=1
       shift
@@ -280,7 +290,7 @@ while (( $# > 0 )); do
       INSTANCE_VERIFICATION_PROMPT="$2"
       shift 2
       ;;
-    --vlfm-verification-radius-m|--vlfm-gate-only|--instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
+    --vlfm-view-gated-vote|--vlfm-verification-radius-m|--vlfm-gate-only|--instance-verification-scope|--instance-rejection-policy|--instance-rejection-scope|--instance-verification-record-inputs|--instance-confirmation-count-unit|--enable-candidate-approach)
       require_option_value "$1" "${2:-}"
       ablation_name="${1#--}"
       ablation_name="${ablation_name//-/_}"
@@ -370,6 +380,10 @@ while (( $# > 0 )); do
   esac
 done
 
+if (( explore + holdout + full > 1 )); then
+  echo '--explore, --holdout and --full are mutually exclusive' >&2
+  exit 2
+fi
 require_positive_int LANDMARK_COMPARISON_REPEATS
 require_positive_int LANDMARK_COMPARISON_WORKERS
 normalize_bool_var ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION
@@ -396,6 +410,11 @@ normalize_bool_var INSTANCE_COLLECT_ONLY
 normalize_bool_var INSTANCE_VERIFICATION_RECORD_INPUTS
 normalize_bool_var ENABLE_CANDIDATE_APPROACH
 normalize_bool_var VLFM_GATE_ONLY
+normalize_bool_var VLFM_VIEW_GATED_VOTE
+if [[ "$VLFM_VIEW_GATED_VOTE" == true && "$NAV_BASE" != vlfm ]]; then
+  echo '--vlfm-view-gated-vote requires VLFM' >&2
+  exit 2
+fi
 if [[ -n "${VLFM_VERIFICATION_RADIUS_M:-}" && "$NAV_BASE" != vlfm ]]; then
   echo '--vlfm-verification-radius-m requires VLFM' >&2
   exit 2
@@ -487,7 +506,7 @@ export ENABLE_RELATIVE_EVIDENCE RELATIVE_EVIDENCE_CALIBRATION RELATIVE_EVIDENCE_
 export RELATIVE_EVIDENCE_EARLY_STOP RELATIVE_EVIDENCE_PAIRWISE RELATIVE_EVIDENCE_DROP_REJECTED
 export RAG_MODE
 export VLM
-export NAV_BASE VLFM_GATE_ONLY VLFM_VERIFICATION_RADIUS_M
+export NAV_BASE VLFM_GATE_ONLY VLFM_VERIFICATION_RADIUS_M VLFM_VIEW_GATED_VOTE
 
 script_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$script_path")/.."
@@ -522,6 +541,36 @@ if (( full )); then
   nav_config=configs/runtime/instancenav_val_full_1000atomic_1m.yaml
   total=1000
   log_prefix=instancenav_val_full
+elif (( explore || holdout )); then
+  if (( explore )); then
+    nav_config=data/runtime/instancenav_val_subset333_seed77.yaml
+    total=333
+  else
+    nav_config=data/runtime/instancenav_val_holdout667_seed77.yaml
+    total=667
+  fi
+  log_prefix=instancenav_val${total}
+  if [[ -z "$worker_gpu" ]]; then
+    "$psgnav_python" - "$nav_config" "$total" <<'PY'
+import gzip, hashlib, json, sys, yaml
+from pathlib import Path
+m = json.loads(Path('configs/runtime/instancenav_val_subset333_seed77.manifest.json').read_text())
+config = yaml.safe_load(Path(sys.argv[1]).read_text())
+ref = yaml.safe_load(Path(m['source_config']).read_text())
+if sys.argv[2] == '667':
+    path = 'data/datasets/instancenav/val667_seed77/val667_seed77.json.gz'
+    with gzip.open(path, 'rt') as f:
+        eps = json.load(f)['episodes']
+    keys = [(Path(e['scene_id']).name, str(e['episode_id']), str(e['goal_object_id']), e['object_category']) for e in eps]
+    valid = hashlib.sha256(json.dumps(keys, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest() == m['holdout']['identity_sha256']
+else:
+    path = m['prepared_dataset']
+    valid = hashlib.sha256(Path(path).read_bytes()).hexdigest() == m['prepared_sha256']
+ref['DATASET']['DATA_PATH'] = path
+if config != ref or not valid:
+    sys.exit('InstanceNav subset differs from the frozen identities or full protocol')
+PY
+  fi
 fi
 relative_evidence_header='{"enabled":false}'
 if [[ "$ENABLE_RELATIVE_EVIDENCE" == true ]]; then
@@ -540,6 +589,7 @@ PY
 
 export PSGNAV_ENV_FILE="$PWD/.env"
 if [[ "$VLM" == gpt-4o ]]; then configure_poe_api "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
+if [[ "$VLM" == claude-opus-5.5 ]]; then configure_openrouter_proxy "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
 export PSGNAV_API_CONCURRENCY=8
 export PSGNAV_API_MAX_TOKENS=4096
 export PSGNAV_API_CACHE_SIZE=4096
@@ -562,6 +612,7 @@ fi
 if (( check_only )); then
   "$psgnav_python" tools/preflight_instancenav.py --config "$nav_config" --expected-episodes "$total"
   if [[ "$NAV_BASE" == vlfm ]]; then echo "VLFM_VERIFICATION_RADIUS_M: ${VLFM_VERIFICATION_RADIUS_M:-4}"; fi
+  if [[ "$VLFM_VIEW_GATED_VOTE" == true ]]; then echo "VLFM_VIEW_GATED_VOTE: true"; fi
   echo "LANDMARK_COMPARISON_REPEATS: ${LANDMARK_COMPARISON_REPEATS}"
   echo "LANDMARK_COMPARISON_WORKERS: ${LANDMARK_COMPARISON_WORKERS}"
   echo "ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION: ${ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION}"
@@ -765,6 +816,8 @@ run_dual() {
   watch_pid=$!
   worker_common=(--work-queue "${queue}" --timestamp "${run_timestamp}")
   if (( full )); then worker_common+=(--full); fi
+  if (( explore )); then worker_common+=(--explore); fi
+  if (( holdout )); then worker_common+=(--holdout); fi
   if (( resume )); then
     worker_common+=(--resume)
   fi

@@ -108,6 +108,27 @@ def test_siliconflow_uses_its_own_key_and_omits_dashscope_switch(endpoint, monke
     assert endpoint['headers'][0]['referer'] is None
 
 
+def test_openrouter_proxy_stays_on_openai_and_omits_thinking(endpoint, monkeypatch):
+    monkeypatch.setenv('PSGNAV_MODEL_BACKEND', 'openai')
+    monkeypatch.setenv('PSGNAV_OPENAI_COMPAT', 'openrouter')
+    monkeypatch.setenv('DASHSCOPE_API_KEY', 'or-proxy-key')
+    monkeypatch.setenv('QWEN_MODEL_NAME', 'anthropic/claude-opus-5.5')
+    monkeypatch.setenv('OPENROUTER_HTTP_REFERER', 'https://localhost')
+    monkeypatch.setenv('OPENROUTER_TITLE', 'psg-nav-instance')
+    client = ModelClient()
+    frames = [Image.new('RGB', (8, 8), 'red'), Image.new('RGB', (8, 8), 'blue')]
+    assert client.backend == 'openai'
+    assert client.openrouter_proxy is True
+    assert client.complete('two images', images=frames) == 'yes'
+    payload = endpoint['calls'][0]
+    assert payload['model'] == 'anthropic/claude-opus-5.5'
+    assert 'enable_thinking' not in payload
+    headers = endpoint['headers'][0]
+    assert headers['authorization'] == 'Bearer or-proxy-key'
+    assert headers['referer'] == 'https://localhost'
+    assert headers['title'] == 'psg-nav-instance'
+
+
 def test_openrouter_requires_its_own_key(monkeypatch):
     monkeypatch.setenv('PSGNAV_ENV_FILE', '/nonexistent/test.env')
     monkeypatch.setenv('PSGNAV_MODEL_BACKEND', 'openrouter')

@@ -74,7 +74,7 @@ VARIANTS = {
 }
 # Model behind every call (exploration and verification), as run_instance100.sh --vlm accepts it.
 # The default keeps the existing presets unchanged; another VLM is a separate comparison batch.
-VLMS = ('qwen3.5-flash', 'gemini-2.5-flash', 'qwen3-vl-8b-instruct', 'gpt-4o', 'deepseek-v4.1-flash')
+VLMS = ('qwen3.5-flash', 'gemini-2.5-flash', 'qwen3-vl-8b-instruct', 'gpt-4o', 'claude-opus-5.5', 'deepseek-v4.1-flash')
 # Preserve the historical settings identity (missing NAV_BASE = PSG-Nav) for resume.
 NAV_BASES = ('psgnav', 'vlfm', 'cow')
 COW_SOURCES = {'nav_bases/cow_agent.py', 'nav_bases/cow_runtime.py'}
@@ -278,7 +278,8 @@ def main():
                         help='model for all calls; part of the run settings and the suite identity')
     parser.add_argument('--nav-base', default='psgnav', choices=NAV_BASES,
                         help='object-navigation base (psgnav, vlfm or cow)')
-    switches = {**COMMON, **RELATIVE_OPTIONS, 'VLFM_GATE_ONLY': 'false', 'VLFM_VERIFICATION_RADIUS_M': '4'}
+    switches = {**COMMON, **RELATIVE_OPTIONS, 'VLFM_GATE_ONLY': 'false', 'VLFM_VERIFICATION_RADIUS_M': '4',
+                'VLFM_VIEW_GATED_VOTE': 'false'}
     del switches['VLM']  # already handled above, including suite identity
     group = parser.add_argument_group('navigation overrides (applied after the preset)')
     for key, default in switches.items():
@@ -308,7 +309,8 @@ def main():
     resolved = settings(args.experiment, args.vlm, args.nav_base, overrides)
     cmd = launch_command(resolved, args.gpus, args.timestamp, args.resume, full=args.full,
                          two_workers=args.two_workers_on_gpu is not None, worker_devices=args.worker_devices)
-    env = {**os.environ, 'VLFM_GATE_ONLY': 'false', **resolved, 'PSGNAV_PYTHON': sys.executable,
+    env = {**os.environ, 'VLFM_GATE_ONLY': 'false', 'VLFM_VIEW_GATED_VOTE': 'false',
+           **resolved, 'PSGNAV_PYTHON': sys.executable,
            'NAV_BASE': args.nav_base, 'INSTANCE_ABLATION_ID': args.experiment}
     if 'VLFM_VERIFICATION_RADIUS_M' not in resolved:
         env.pop('VLFM_VERIFICATION_RADIUS_M', None)

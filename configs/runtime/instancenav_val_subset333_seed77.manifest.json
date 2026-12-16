@@ -1,0 +1,2109 @@
+{
+  "dataset": "PSL-InstanceNav",
+  "split": "val",
+  "fraction": 0.333,
+  "seed": 77,
+  "sampling_unit": "(scene basename, semantic target instance ID)",
+  "source_count": 1000,
+  "selected_count": 333,
+  "targets": 265,
+  "role": "exploration",
+  "order": "Keep the original full dataset loader order. Holdout is the full split minus these episode keys.",
+  "identity_sha256_format": "SHA-256 of compact UTF-8 JSON array of [scene basename, episode ID, semantic target ID, category] as strings in source loader order.",
+  "selection": "Outcome-blind constrained sampling with scipy.optimize.milp 1.13.1, mip_rel_gap=0. Group priority u is the next random.Random(77).random() from one stream per split in lexicographic (scene basename, target ID string) order. Distance quantiles use linear interpolation and right-closed bins.",
+  "full": {
+    "episodes": 1000,
+    "targets": 795,
+    "scenes": 36,
+    "category_counts": {
+      "bed": 113,
+      "chair": 510,
+      "plant": 155,
+      "sofa": 80,
+      "toilet": 57,
+      "tv_monitor": 85
+    },
+    "mean_start_geodesic_m": 8.082889,
+    "mean_distractors": 9.044,
+    "identity_sha256": "48ef3ed84eaf897f73b4214c98de5477854cbe61f9bdc435553619fd48e094ca"
+  },
+  "exploration": {
+    "episodes": 333,
+    "targets": 265,
+    "scenes": 36,
+    "category_counts": {
+      "bed": 37,
+      "chair": 170,
+      "plant": 51,
+      "sofa": 27,
+      "toilet": 19,
+      "tv_monitor": 29
+    },
+    "mean_start_geodesic_m": 8.013446,
+    "mean_distractors": 9.129129,
+    "identity_sha256": "64b01e7170c2223239e9653762ad6b1cd65fa1bf56361bf8ddec79422d3bc294"
+  },
+  "holdout": {
+    "episodes": 667,
+    "targets": 530,
+    "scenes": 36,
+    "category_counts": {
+      "bed": 76,
+      "chair": 340,
+      "plant": 104,
+      "sofa": 53,
+      "toilet": 38,
+      "tv_monitor": 56
+    },
+    "mean_start_geodesic_m": 8.117559,
+    "mean_distractors": 9.001499,
+    "identity_sha256": "19a59b103e00a1dfa258215c895e7933d038d9f176f65894a977aef073422954"
+  },
+  "sampling": "Select 265 targets and 333 episodes minimizing sum(u). Match full episode shares to floor or ceil for each scene, category, initial geodesic decile and distinct distractor count. Means of distance and distractors within 1% of full. Distances from episode info, distractors from unique other same-category objects in the original HM3D v3 val shards.",
+  "source_config": "configs/runtime/instancenav_val_full_1000atomic_1m.yaml",
+  "source_data": "data/datasets/instancenav/val_full/val_full.json.gz",
+  "source_sha256": {
+    "data/datasets/instancenav/val_full/val_full.json.gz": "09f2352eaeb7b172fcac7a8de32f564d5c666d590086c6c7df707b1a86a3b524"
+  },
+  "prepared_dataset": "data/datasets/instancenav/val333_seed77/val333_seed77.json.gz",
+  "runtime_config": "data/runtime/instancenav_val_subset333_seed77.yaml",
+  "prepared_sha256": "85e01d391e09f21392a96967276e42bcbac97c52790792ff256a16c68cf2754c",
+  "scenes": [
+    "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+    "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+    "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+    "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+    "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+    "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+    "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+    "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+    "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+    "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+    "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+    "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+    "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+    "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+    "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+    "hm3d_v0.2/val/00832-qyAac8rV8Zk/qyAac8rV8Zk.basis.glb",
+    "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+    "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+    "hm3d_v0.2/val/00843-DYehNKdT76V/DYehNKdT76V.basis.glb",
+    "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+    "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+    "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+    "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+    "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+    "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+    "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+    "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+    "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+    "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+    "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+    "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+    "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+    "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+    "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+    "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+    "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb"
+  ],
+  "episodes": [
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "635",
+      "goal_object_id": "72",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "997",
+      "goal_object_id": "735",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "843",
+      "goal_object_id": "481",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "930",
+      "goal_object_id": "523",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "806",
+      "goal_object_id": "350",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "90",
+      "goal_object_id": "801",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "357",
+      "goal_object_id": "642",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "486",
+      "goal_object_id": "31",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "968",
+      "goal_object_id": "198",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "252",
+      "goal_object_id": "301",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "35",
+      "goal_object_id": "454",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "908",
+      "goal_object_id": "426",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "231",
+      "goal_object_id": "27",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "698",
+      "goal_object_id": "791",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "269",
+      "goal_object_id": "443",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "991",
+      "goal_object_id": "731",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "964",
+      "goal_object_id": "147",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "982",
+      "goal_object_id": "637",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "450",
+      "goal_object_id": "71",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "749",
+      "goal_object_id": "719",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "818",
+      "goal_object_id": "349",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "234",
+      "goal_object_id": "35",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "266",
+      "goal_object_id": "420",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "570",
+      "goal_object_id": "880",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "907",
+      "goal_object_id": "426",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "504",
+      "goal_object_id": "230",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "370",
+      "goal_object_id": "326",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "83",
+      "goal_object_id": "794",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "893",
+      "goal_object_id": "308",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "559",
+      "goal_object_id": "326",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "433",
+      "goal_object_id": "453",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+      "episode_id": "302",
+      "goal_object_id": "31",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "834",
+      "goal_object_id": "253",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+      "episode_id": "612",
+      "goal_object_id": "593",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "536",
+      "goal_object_id": "64",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "5",
+      "goal_object_id": "269",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "342",
+      "goal_object_id": "186",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+      "episode_id": "609",
+      "goal_object_id": "127",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+      "episode_id": "325",
+      "goal_object_id": "171",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "405",
+      "goal_object_id": "142",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "921",
+      "goal_object_id": "517",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "104",
+      "goal_object_id": "982",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "914",
+      "goal_object_id": "460",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "684",
+      "goal_object_id": "440",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "831",
+      "goal_object_id": "246",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "161",
+      "goal_object_id": "11",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "246",
+      "goal_object_id": "248",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "408",
+      "goal_object_id": "231",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "558",
+      "goal_object_id": "298",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "451",
+      "goal_object_id": "78",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "574",
+      "goal_object_id": "31",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "66",
+      "goal_object_id": "87",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+      "episode_id": "617",
+      "goal_object_id": "723",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "676",
+      "goal_object_id": "394",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "36",
+      "goal_object_id": "454",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "201",
+      "goal_object_id": "405",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "896",
+      "goal_object_id": "359",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "281",
+      "goal_object_id": "853",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "422",
+      "goal_object_id": "95",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "29",
+      "goal_object_id": "353",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "692",
+      "goal_object_id": "697",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00832-qyAac8rV8Zk/qyAac8rV8Zk.basis.glb",
+      "episode_id": "766",
+      "goal_object_id": "8",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "587",
+      "goal_object_id": "282",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "75",
+      "goal_object_id": "561",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "162",
+      "goal_object_id": "11",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "537",
+      "goal_object_id": "65",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "413",
+      "goal_object_id": "257",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "814",
+      "goal_object_id": "270",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "4",
+      "goal_object_id": "269",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+      "episode_id": "477",
+      "goal_object_id": "219",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "0",
+      "goal_object_id": "8",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+      "episode_id": "313",
+      "goal_object_id": "340",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "755",
+      "goal_object_id": "948",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00832-qyAac8rV8Zk/qyAac8rV8Zk.basis.glb",
+      "episode_id": "777",
+      "goal_object_id": "562",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "568",
+      "goal_object_id": "786",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "296",
+      "goal_object_id": "272",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "13",
+      "goal_object_id": "379",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "580",
+      "goal_object_id": "185",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "884",
+      "goal_object_id": "278",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "554",
+      "goal_object_id": "276",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "471",
+      "goal_object_id": "396",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "871",
+      "goal_object_id": "152",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "436",
+      "goal_object_id": "588",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "253",
+      "goal_object_id": "301",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+      "episode_id": "110",
+      "goal_object_id": "101",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "288",
+      "goal_object_id": "25",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "352",
+      "goal_object_id": "318",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "171",
+      "goal_object_id": "97",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "543",
+      "goal_object_id": "166",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "781",
+      "goal_object_id": "41",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb",
+      "episode_id": "213",
+      "goal_object_id": "29",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "551",
+      "goal_object_id": "232",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+      "episode_id": "705",
+      "goal_object_id": "210",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "491",
+      "goal_object_id": "108",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "719",
+      "goal_object_id": "90",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "449",
+      "goal_object_id": "43",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "752",
+      "goal_object_id": "912",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "819",
+      "goal_object_id": "349",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+      "episode_id": "624",
+      "goal_object_id": "220",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+      "episode_id": "627",
+      "goal_object_id": "253",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "507",
+      "goal_object_id": "306",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "519",
+      "goal_object_id": "566",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "59",
+      "goal_object_id": "253",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "697",
+      "goal_object_id": "791",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "600",
+      "goal_object_id": "443",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "654",
+      "goal_object_id": "403",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "735",
+      "goal_object_id": "597",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00843-DYehNKdT76V/DYehNKdT76V.basis.glb",
+      "episode_id": "157",
+      "goal_object_id": "300",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "191",
+      "goal_object_id": "22",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "508",
+      "goal_object_id": "306",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "209",
+      "goal_object_id": "603",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+      "episode_id": "318",
+      "goal_object_id": "20",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "637",
+      "goal_object_id": "95",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "298",
+      "goal_object_id": "304",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "591",
+      "goal_object_id": "285",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+      "episode_id": "623",
+      "goal_object_id": "216",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "144",
+      "goal_object_id": "472",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "905",
+      "goal_object_id": "424",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "390",
+      "goal_object_id": "609",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "247",
+      "goal_object_id": "248",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "241",
+      "goal_object_id": "60",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+      "episode_id": "954",
+      "goal_object_id": "335",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "747",
+      "goal_object_id": "677",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "177",
+      "goal_object_id": "101",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "490",
+      "goal_object_id": "108",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+      "episode_id": "473",
+      "goal_object_id": "27",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "833",
+      "goal_object_id": "248",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb",
+      "episode_id": "224",
+      "goal_object_id": "244",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "137",
+      "goal_object_id": "411",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb",
+      "episode_id": "222",
+      "goal_object_id": "158",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "179",
+      "goal_object_id": "133",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "334",
+      "goal_object_id": "30",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "250",
+      "goal_object_id": "283",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "687",
+      "goal_object_id": "483",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+      "episode_id": "319",
+      "goal_object_id": "28",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "143",
+      "goal_object_id": "470",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+      "episode_id": "628",
+      "goal_object_id": "254",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "48",
+      "goal_object_id": "141",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "791",
+      "goal_object_id": "274",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+      "episode_id": "940",
+      "goal_object_id": "8",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "664",
+      "goal_object_id": "179",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "863",
+      "goal_object_id": "110",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00843-DYehNKdT76V/DYehNKdT76V.basis.glb",
+      "episode_id": "158",
+      "goal_object_id": "300",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+      "episode_id": "947",
+      "goal_object_id": "66",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "961",
+      "goal_object_id": "117",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "509",
+      "goal_object_id": "331",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "844",
+      "goal_object_id": "481",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "499",
+      "goal_object_id": "138",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "549",
+      "goal_object_id": "171",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "72",
+      "goal_object_id": "498",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "683",
+      "goal_object_id": "439",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "754",
+      "goal_object_id": "916",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "85",
+      "goal_object_id": "795",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "639",
+      "goal_object_id": "97",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "411",
+      "goal_object_id": "254",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "343",
+      "goal_object_id": "262",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "457",
+      "goal_object_id": "254",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "787",
+      "goal_object_id": "169",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+      "episode_id": "946",
+      "goal_object_id": "66",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "276",
+      "goal_object_id": "686",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "409",
+      "goal_object_id": "231",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "286",
+      "goal_object_id": "17",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "744",
+      "goal_object_id": "675",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "785",
+      "goal_object_id": "87",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00832-qyAac8rV8Zk/qyAac8rV8Zk.basis.glb",
+      "episode_id": "776",
+      "goal_object_id": "443",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "869",
+      "goal_object_id": "134",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+      "episode_id": "714",
+      "goal_object_id": "447",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "208",
+      "goal_object_id": "556",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "378",
+      "goal_object_id": "383",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "996",
+      "goal_object_id": "735",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "233",
+      "goal_object_id": "28",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "427",
+      "goal_object_id": "260",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "739",
+      "goal_object_id": "648",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "105",
+      "goal_object_id": "1159",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "375",
+      "goal_object_id": "355",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+      "episode_id": "616",
+      "goal_object_id": "716",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "249",
+      "goal_object_id": "283",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "911",
+      "goal_object_id": "430",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "44",
+      "goal_object_id": "112",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "956",
+      "goal_object_id": "37",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "593",
+      "goal_object_id": "372",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb",
+      "episode_id": "214",
+      "goal_object_id": "58",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "807",
+      "goal_object_id": "350",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "525",
+      "goal_object_id": "807",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+      "episode_id": "111",
+      "goal_object_id": "101",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "388",
+      "goal_object_id": "552",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "7",
+      "goal_object_id": "299",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "929",
+      "goal_object_id": "523",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "734",
+      "goal_object_id": "597",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "686",
+      "goal_object_id": "483",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "868",
+      "goal_object_id": "131",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "909",
+      "goal_object_id": "427",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "919",
+      "goal_object_id": "515",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "906",
+      "goal_object_id": "424",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "383",
+      "goal_object_id": "517",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "106",
+      "goal_object_id": "1159",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "836",
+      "goal_object_id": "255",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "125",
+      "goal_object_id": "246",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "966",
+      "goal_object_id": "181",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "86",
+      "goal_object_id": "795",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "498",
+      "goal_object_id": "138",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "555",
+      "goal_object_id": "276",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "183",
+      "goal_object_id": "171",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "174",
+      "goal_object_id": "99",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "872",
+      "goal_object_id": "152",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "758",
+      "goal_object_id": "1021",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "168",
+      "goal_object_id": "90",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "364",
+      "goal_object_id": "265",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "955",
+      "goal_object_id": "14",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "510",
+      "goal_object_id": "342",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "827",
+      "goal_object_id": "427",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "838",
+      "goal_object_id": "257",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "53",
+      "goal_object_id": "169",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "32",
+      "goal_object_id": "357",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "424",
+      "goal_object_id": "119",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+      "episode_id": "485",
+      "goal_object_id": "379",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "861",
+      "goal_object_id": "109",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "335",
+      "goal_object_id": "30",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "297",
+      "goal_object_id": "304",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+      "episode_id": "479",
+      "goal_object_id": "265",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "438",
+      "goal_object_id": "590",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "47",
+      "goal_object_id": "141",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "84",
+      "goal_object_id": "794",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "862",
+      "goal_object_id": "110",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "193",
+      "goal_object_id": "305",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "790",
+      "goal_object_id": "274",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "446",
+      "goal_object_id": "12",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "741",
+      "goal_object_id": "661",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00848-ziup5kvtCCR/ziup5kvtCCR.basis.glb",
+      "episode_id": "951",
+      "goal_object_id": "243",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "448",
+      "goal_object_id": "43",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "57",
+      "goal_object_id": "173",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+      "episode_id": "317",
+      "goal_object_id": "20",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "800",
+      "goal_object_id": "337",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "238",
+      "goal_object_id": "57",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "742",
+      "goal_object_id": "661",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "556",
+      "goal_object_id": "279",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "999",
+      "goal_object_id": "751",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00829-QaLdnwvtxbs/QaLdnwvtxbs.basis.glb",
+      "episode_id": "326",
+      "goal_object_id": "171",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "99",
+      "goal_object_id": "929",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "167",
+      "goal_object_id": "23",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "998",
+      "goal_object_id": "751",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00873-bxsVRursffK/bxsVRursffK.basis.glb",
+      "episode_id": "482",
+      "goal_object_id": "319",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "586",
+      "goal_object_id": "281",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "888",
+      "goal_object_id": "290",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "67",
+      "goal_object_id": "87",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "28",
+      "goal_object_id": "267",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "194",
+      "goal_object_id": "305",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "22",
+      "goal_object_id": "261",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "452",
+      "goal_object_id": "78",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "79",
+      "goal_object_id": "718",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00877-4ok3usBNeis/4ok3usBNeis.basis.glb",
+      "episode_id": "3",
+      "goal_object_id": "199",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "458",
+      "goal_object_id": "254",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "569",
+      "goal_object_id": "786",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "963",
+      "goal_object_id": "140",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00847-bCPU9suPUw9/bCPU9suPUw9.basis.glb",
+      "episode_id": "461",
+      "goal_object_id": "344",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "865",
+      "goal_object_id": "124",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "356",
+      "goal_object_id": "445",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "665",
+      "goal_object_id": "179",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "681",
+      "goal_object_id": "437",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "798",
+      "goal_object_id": "334",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "134",
+      "goal_object_id": "391",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "145",
+      "goal_object_id": "497",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+      "episode_id": "701",
+      "goal_object_id": "118",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "857",
+      "goal_object_id": "681",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "232",
+      "goal_object_id": "27",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "808",
+      "goal_object_id": "17",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+      "episode_id": "311",
+      "goal_object_id": "267",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00878-XB4GS9ShBRE/XB4GS9ShBRE.basis.glb",
+      "episode_id": "401",
+      "goal_object_id": "50",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+      "episode_id": "716",
+      "goal_object_id": "492",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "384",
+      "goal_object_id": "548",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "830",
+      "goal_object_id": "92",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "331",
+      "goal_object_id": "10",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+      "episode_id": "114",
+      "goal_object_id": "203",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+      "episode_id": "310",
+      "goal_object_id": "223",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "123",
+      "goal_object_id": "194",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "663",
+      "goal_object_id": "114",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "52",
+      "goal_object_id": "162",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "18",
+      "goal_object_id": "165",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00861-GLAQ4DNUx5U/GLAQ4DNUx5U.basis.glb",
+      "episode_id": "207",
+      "goal_object_id": "556",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00894-HY1NcmCgn3n/HY1NcmCgn3n.basis.glb",
+      "episode_id": "221",
+      "goal_object_id": "155",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00880-Nfvxx8J5NCo/Nfvxx8J5NCo.basis.glb",
+      "episode_id": "312",
+      "goal_object_id": "339",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "962",
+      "goal_object_id": "117",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "557",
+      "goal_object_id": "279",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "506",
+      "goal_object_id": "253",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "920",
+      "goal_object_id": "517",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00869-MHPLjHsuG27/MHPLjHsuG27.basis.glb",
+      "episode_id": "293",
+      "goal_object_id": "60",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+      "episode_id": "119",
+      "goal_object_id": "348",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "278",
+      "goal_object_id": "764",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00802-wcojb4TFT35/wcojb4TFT35.basis.glb",
+      "episode_id": "821",
+      "goal_object_id": "413",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "423",
+      "goal_object_id": "119",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00839-zt1RVoi7PcG/zt1RVoi7PcG.basis.glb",
+      "episode_id": "969",
+      "goal_object_id": "282",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00800-TEEsavR23oF/TEEsavR23oF.basis.glb",
+      "episode_id": "344",
+      "goal_object_id": "262",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "870",
+      "goal_object_id": "134",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "753",
+      "goal_object_id": "912",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00820-mL8ThkuaVTM/mL8ThkuaVTM.basis.glb",
+      "episode_id": "626",
+      "goal_object_id": "253",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00843-DYehNKdT76V/DYehNKdT76V.basis.glb",
+      "episode_id": "152",
+      "goal_object_id": "228",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "890",
+      "goal_object_id": "305",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "361",
+      "goal_object_id": "73",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "657",
+      "goal_object_id": "558",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00803-k1cupFYWXJ6/k1cupFYWXJ6.basis.glb",
+      "episode_id": "614",
+      "goal_object_id": "688",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00827-BAbdmeyTvMZ/BAbdmeyTvMZ.basis.glb",
+      "episode_id": "112",
+      "goal_object_id": "131",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00813-svBbv1Pavdk/svBbv1Pavdk.basis.glb",
+      "episode_id": "784",
+      "goal_object_id": "87",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "366",
+      "goal_object_id": "306",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "418",
+      "goal_object_id": "18",
+      "object_category": "toilet"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "138",
+      "goal_object_id": "411",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "371",
+      "goal_object_id": "326",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00832-qyAac8rV8Zk/qyAac8rV8Zk.basis.glb",
+      "episode_id": "775",
+      "goal_object_id": "420",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "239",
+      "goal_object_id": "57",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "653",
+      "goal_object_id": "398",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "718",
+      "goal_object_id": "90",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00831-yr17PDCnDDW/yr17PDCnDDW.basis.glb",
+      "episode_id": "925",
+      "goal_object_id": "520",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00890-6s7QHgap2fW/6s7QHgap2fW.basis.glb",
+      "episode_id": "43",
+      "goal_object_id": "112",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "740",
+      "goal_object_id": "648",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00862-LT9Jq6dN3Ea/LT9Jq6dN3Ea.basis.glb",
+      "episode_id": "228",
+      "goal_object_id": "21",
+      "object_category": "tv_monitor"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "592",
+      "goal_object_id": "372",
+      "object_category": "sofa"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "584",
+      "goal_object_id": "280",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00835-q3zU7Yy5E5s/q3zU7Yy5E5s.basis.glb",
+      "episode_id": "704",
+      "goal_object_id": "210",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "368",
+      "goal_object_id": "317",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00808-y9hTuugGdiq/y9hTuugGdiq.basis.glb",
+      "episode_id": "856",
+      "goal_object_id": "681",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00824-Dd4bFSTQ8gi/Dd4bFSTQ8gi.basis.glb",
+      "episode_id": "175",
+      "goal_object_id": "99",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "583",
+      "goal_object_id": "270",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "649",
+      "goal_object_id": "301",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00853-5cdEh9F2hJL/5cdEh9F2hJL.basis.glb",
+      "episode_id": "24",
+      "goal_object_id": "263",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00849-a8BtkwhxdRV/a8BtkwhxdRV.basis.glb",
+      "episode_id": "421",
+      "goal_object_id": "90",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00844-q5QZSEeHe5g/q5QZSEeHe5g.basis.glb",
+      "episode_id": "736",
+      "goal_object_id": "634",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00814-p53SfW6mjZe/p53SfW6mjZe.basis.glb",
+      "episode_id": "661",
+      "goal_object_id": "13",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00823-7MXmsvcQjpJ/7MXmsvcQjpJ.basis.glb",
+      "episode_id": "76",
+      "goal_object_id": "617",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00810-CrMo8WxCyVb/CrMo8WxCyVb.basis.glb",
+      "episode_id": "146",
+      "goal_object_id": "516",
+      "object_category": "plant"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00891-cvZr5TUy5C5/cvZr5TUy5C5.basis.glb",
+      "episode_id": "505",
+      "goal_object_id": "253",
+      "object_category": "bed"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00876-mv2HUxq3B53/mv2HUxq3B53.basis.glb",
+      "episode_id": "636",
+      "goal_object_id": "93",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00815-h1zeeAwLh9Z/h1zeeAwLh9Z.basis.glb",
+      "episode_id": "585",
+      "goal_object_id": "280",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00821-eF36g7L6Z9M/eF36g7L6Z9M.basis.glb",
+      "episode_id": "553",
+      "goal_object_id": "272",
+      "object_category": "chair"
+    },
+    {
+      "scene_id": "hm3d_v0.2/val/00871-VBzV5z6i1WS/VBzV5z6i1WS.basis.glb",
+      "episode_id": "389",
+      "goal_object_id": "609",
+      "object_category": "toilet"
+    }
+  ]
+}

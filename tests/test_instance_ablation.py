@@ -208,6 +208,22 @@ def dry_run(*args):
                           cwd=root, text=True, capture_output=True)
 
 
+def test_view_gate_is_an_explicit_vlfm_two_vote_override(monkeypatch):
+    monkeypatch.setenv('VLFM_VIEW_GATED_VOTE', 'true')
+    base = ('--nav-base', 'vlfm', '--full')
+    gate = ('--vlfm-view-gated-vote', 'true')
+    for preset in ('A0', 'A0E5'):
+        original = dry_run(preset, *base)
+        assert original.returncode == 0, original.stderr
+        assert json.loads(original.stdout)['settings'] == settings(preset, nav_base='vlfm')
+    result = dry_run('A0E5', *base, *gate)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)['settings'] == {
+        **settings('A0E5', nav_base='vlfm'), 'VLFM_VIEW_GATED_VOTE': 'true'}
+    assert dry_run('A0', *base, *gate).returncode != 0
+    assert dry_run('A0E5', *gate).returncode != 0
+
+
 @pytest.mark.parametrize('base', ['psgnav', 'vlfm'])
 def test_alias_and_explicit_override_have_identical_effective_command(base):
     configs = []

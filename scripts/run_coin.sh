@@ -9,7 +9,7 @@
 # (configs/coin_val_unseen_subset100_seed77.json: all 47 targets, then 53 more episodes, seed 77).
 # Each split has such a frozen 100-episode pool (configs/coin_<split>_subset100_seed77.json,
 # same rule and seed: val_seen all 86 targets + 14, val_seen_synonyms all 36 targets + 64);
-# every subset of a split is drawn from its pool, --full runs the whole split.
+# --explore uses the separate frozen 153-episode pool. --full runs the whole split.
 #
 #   bash scripts/run_coin.sh                    # default: the 100 frozen val_unseen episodes, GPUs 0,1
 #   bash scripts/run_coin.sh --subset 20        # 20 of the 100 frozen episodes
@@ -53,6 +53,7 @@ set -euo pipefail
 # use --enable-candidate-approach to select passive verification or active approach.
 : "${NAV_BASE:=psgnav}"
 : "${VLFM_GATE_ONLY:=false}"
+: "${VLFM_VIEW_GATED_VOTE:=false}"
 # Rejection ablations (same switches as scripts/run_instance100.sh); none = no/unknown
 # answers leave no trace (AVS). no / non_yes exclude the candidate for the episode (E3 / E4).
 : "${INSTANCE_REJECTION_POLICY:=none}"
@@ -72,6 +73,9 @@ val_seen_pool="configs/coin_val_seen_subset100_seed77.json"
 val_seen_synonyms_pool="configs/coin_val_seen_synonyms_subset100_seed77.json"
 split="$COIN_SPLIT"
 subset="$COIN_SUBSET"
+explore=0
+holdout=0
+custom_selection=0
 seed="$COIN_SEED"
 config="configs/coin_contextnav.yaml"
 gpu_list=""
@@ -92,6 +96,8 @@ Runs with no options: the 100 frozen val_unseen episodes on GPUs 0,1
 (${val_unseen_pool}: all 47 targets, then 53 more episodes, seed 77).
 
   --split S          val_seen | val_seen_synonyms | val_unseen (default: val_unseen)
+  --explore          Use the frozen 153 val_unseen development episodes (seed 77)
+  --holdout          Use the complementary 306 val_unseen episodes
   --subset N         100 (default): read the tracked manifest directly; no sampling.
                      1..99: draw a smaller subset of the frozen episodes, distinct targets
                      first. 0: run the whole split. Tracked manifests:
@@ -124,7 +130,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
   --enable-object-relations / --enable-group-llm-filter / --enable-room-llm-filter BOOL
   --enable-post-confirmation-contradiction-check / --preserve-positive-evidence-on-recovery BOOL
   --instance-collect-only BOOL, --landmark-comparison-repeats N, --landmark-comparison-workers N
-  --vlm qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct|gpt-4o|deepseek-v4.1-flash
+  --vlm qwen3.5-flash|gemini-2.5-flash|qwen3-vl-8b-instruct|gpt-4o|claude-opus-5.5|deepseek-v4.1-flash
   --enable-candidate-approach BOOL  Unconfirmed candidates become the navigation goal
                                     (default: true; false = A0)
   --instance-rejection-policy none|no|non_yes  (default: none) Exclude a candidate for the
@@ -132,6 +138,7 @@ Navigation switches take the same flags as scripts/run_instance100.sh, for examp
   --instance-rejection-scope episode|approach  (default: episode)
   --instance-verification-scope instance|category  (default: instance; category = E2)
   --vlfm-gate-only BOOL     VLFM A0G: accept eligible candidates without VLM verification
+  --vlfm-view-gated-vote BOOL       Passive VLFM two-vote only: recheck after 0.5 m or 30 deg from first yes
   --vlfm-verification-radius-m M    Verify eligible VLFM candidates closer than M metres (default: 4)
   --goal-refresh-after-lock BOOL    Move the locked goal point to its newest estimate (default: false)
   --goal-refresh-radius-m M         Largest refresh jump in metres, (0, 5] (default: 1.5)
@@ -146,7 +153,7 @@ switch_flags=" landmark-comparison-repeats landmark-comparison-workers enable-in
   enable-post-confirmation-contradiction-check preserve-positive-evidence-on-recovery
   instance-collect-only rag-mode vlm enable-candidate-approach goal-refresh-after-lock
   goal-refresh-radius-m depth-valid-fraction-gate instance-rejection-policy instance-rejection-scope
-  instance-verification-scope vlfm-gate-only vlfm-verification-radius-m "
+  instance-verification-scope vlfm-gate-only vlfm-verification-radius-m vlfm-view-gated-vote "
 switch_flags=" $(echo $switch_flags) "
 
 need_value() {
@@ -158,11 +165,14 @@ need_value() {
 
 while (( $# > 0 )); do
   flag="$1"
+  case "$flag" in --full|--subset|--config|--seed) custom_selection=1 ;; esac
   case "$flag" in
     -h|--help) usage; exit 0 ;;
     --check-only) check_only=1; shift ;;
     --resume) resume=1; shift ;;
     --full) subset=0; shift ;;
+    --explore) explore=1; shift ;;
+    --holdout) holdout=1; shift ;;
     --split) need_value "$flag" $# "${2:-}"; split="$2"; shift 2 ;;
     --subset) need_value "$flag" $# "${2:-}"; subset="$2"; shift 2 ;;
     --seed) need_value "$flag" $# "${2:-}"; seed="$2"; shift 2 ;;
@@ -193,6 +203,18 @@ while (( $# > 0 )); do
 done
 
 fail() { echo "$*" >&2; exit 2; }
+if (( explore || holdout )); then
+  (( explore + holdout == 1 )) || fail '--explore and --holdout are mutually exclusive'
+  [[ "$split" == val_unseen && "$custom_selection" == 0 ]] || fail '--explore and --holdout require val_unseen without --full, --subset, --config or --seed'
+  seed=77
+  if (( explore )); then
+    subset=153
+    val_unseen_pool=configs/coin_val_unseen_subset153_seed77.json
+  else
+    subset=306
+    val_unseen_pool=data/runtime/coin/coin_val_unseen_holdout306_seed77.json
+  fi
+fi
 normalize_bool() {
   local name="$1" raw="${!1}"
   case "${raw,,}" in
@@ -213,7 +235,7 @@ fi
 for name in ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER \
     ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION VERIFY_BEFORE_CANDIDATE \
     ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY \
-    INSTANCE_COLLECT_ONLY ENABLE_RELATIVE_EVIDENCE ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK VLFM_GATE_ONLY; do
+    INSTANCE_COLLECT_ONLY ENABLE_RELATIVE_EVIDENCE ENABLE_CANDIDATE_APPROACH GOAL_REFRESH_AFTER_LOCK VLFM_GATE_ONLY VLFM_VIEW_GATED_VOTE; do
   normalize_bool "$name"
 done
 [[ "$GOAL_REFRESH_RADIUS_M" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v v="$GOAL_REFRESH_RADIUS_M" 'BEGIN{exit !(v > 0 && v <= 5)}' \
@@ -222,6 +244,7 @@ done
   || fail "DEPTH_VALID_FRACTION_GATE must be in [0, 1), got: $DEPTH_VALID_FRACTION_GATE"
 [[ "$ENABLE_RELATIVE_EVIDENCE" == false ]] || fail 'ENABLE_RELATIVE_EVIDENCE must stay false for CoIN'
 [[ "$VLFM_GATE_ONLY" == false || "$NAV_BASE" == vlfm ]] || fail 'VLFM_GATE_ONLY requires VLFM'
+[[ "$VLFM_VIEW_GATED_VOTE" == false || "$NAV_BASE" == vlfm ]] || fail '--vlfm-view-gated-vote requires VLFM'
 [[ -z "${VLFM_VERIFICATION_RADIUS_M:-}" || "$NAV_BASE" == vlfm ]] || fail '--vlfm-verification-radius-m requires VLFM'
 for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS INSTANCE_CONFIRMATION_THRESHOLD; do
   [[ "${!name}" =~ ^[1-9][0-9]*$ ]] || fail "$name must be a positive integer, got: ${!name}"
@@ -296,7 +319,7 @@ export INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_B
 export ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY INSTANCE_COLLECT_ONLY
 export ENABLE_RELATIVE_EVIDENCE RAG_MODE VLM ENABLE_CANDIDATE_APPROACH
 export GOAL_REFRESH_AFTER_LOCK GOAL_REFRESH_RADIUS_M DEPTH_VALID_FRACTION_GATE NAV_BASE VLFM_GATE_ONLY
-export VLFM_VERIFICATION_RADIUS_M
+export VLFM_VERIFICATION_RADIUS_M VLFM_VIEW_GATED_VOTE
 export INSTANCE_REJECTION_POLICY INSTANCE_REJECTION_SCOPE INSTANCE_VERIFICATION_SCOPE
 unset ENABLE_INSTANCE_CONFIRMATION_BEFORE_FIND_GOAL
 
@@ -307,6 +330,7 @@ psgnav_python="${PSGNAV_PYTHON:-$(command -v python || true)}"
 # Same runtime environment as scripts/run_instance100.sh.
 export PSGNAV_ENV_FILE="$PWD/.env"
 if [[ "$VLM" == gpt-4o ]]; then configure_poe_api "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
+if [[ "$VLM" == claude-opus-5.5 ]]; then configure_openrouter_proxy "$psgnav_python" "$PSGNAV_ENV_FILE"; fi
 export PSGNAV_API_CONCURRENCY=8 PSGNAV_API_MAX_TOKENS=4096 PSGNAV_API_CACHE_SIZE=4096
 export PSGNAV_EXACT_CACHE=1 PSGNAV_TF32=1 PSGNAV_TORCH_THREADS=4 PYTHONUNBUFFERED=1
 export HF_HOME="$PWD/data/huggingface"
@@ -323,6 +347,7 @@ fi
 switch_summary() {
   local name
   if [[ "$NAV_BASE" == vlfm ]]; then echo "VLFM_VERIFICATION_RADIUS_M: ${VLFM_VERIFICATION_RADIUS_M:-4}"; fi
+  if [[ "$VLFM_VIEW_GATED_VOTE" == true ]]; then echo "VLFM_VIEW_GATED_VOTE: true"; fi
   for name in LANDMARK_COMPARISON_REPEATS LANDMARK_COMPARISON_WORKERS ENABLE_INSTANCE_DESCRIPTION_FOR_EXPLORATION \
       ENABLE_OBJECT_RELATIONS ENABLE_GROUP_LLM_FILTER ENABLE_ROOM_LLM_FILTER ENABLE_INSTANCE_CONFIRMATION \
       INSTANCE_CONFIRMATION_THRESHOLD INSTANCE_CONFIRMATION_COUNT_UNIT VERIFY_BEFORE_CANDIDATE INSTANCE_CONFIRMATION_MODE INSTANCE_VERIFICATION_PROMPT \
@@ -369,9 +394,12 @@ fi
 results_root="$PWD/data/results_coin_${run_timestamp}"
 if (( resume )) && [[ "$NAV_BASE" == vlfm && -z "$worker_gpu" && -f "$results_root/run_info.json" ]]; then
   "$psgnav_python" - "$results_root/run_info.json" "${VLFM_VERIFICATION_RADIUS_M:-4}" <<'PY'
-import json, sys
+import json, os, sys
 with open(sys.argv[1]) as stream:
-    saved = json.load(stream)['switches'].get('VLFM_VERIFICATION_RADIUS_M', '4')
+    switches = json.load(stream)['switches']
+if switches.get('VLFM_VIEW_GATED_VOTE', 'false') != os.environ['VLFM_VIEW_GATED_VOTE']:
+    sys.exit('Cannot resume with a different VLFM second-vote view gate')
+saved = switches.get('VLFM_VERIFICATION_RADIUS_M', '4')
 if float(saved) != float(sys.argv[2]):
     sys.exit(f'Cannot resume with a different VLFM verification radius: {saved} -> {sys.argv[2]} m')
 PY
@@ -452,6 +480,8 @@ sources = ['PSG_Nav.py', 'utils/object_detection.py', 'utils/collection_recorder
            'configs/dataset_categories.py', 'graph/meta_func/io_func.py', 'graph/meta_func/nav_func.py',
            'utils/utils_sg_uq/merge_utils.py', 'utils/utils_fmm/fmm_planner.py']
 if info['nav_base'] == 'vlfm':
+    if os.environ['VLFM_VIEW_GATED_VOTE'] == 'true':
+        info['switches']['VLFM_VIEW_GATED_VOTE'] = 'true'
     info['switches']['VLFM_VERIFICATION_RADIUS_M'] = os.environ.get('VLFM_VERIFICATION_RADIUS_M', '4')
     sources += ['VLFM_Nav.py', 'nav_bases/vlfm_agent.py', 'nav_bases/avs_decision.py',
                 'nav_bases/vlfm_pointnav.py', 'nav_bases/vlfm_approach.py', 'utils/coin_geometry.py']

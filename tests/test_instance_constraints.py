@@ -410,7 +410,9 @@ def test_launcher_normalizes_overrides_and_exports_new_switch(tmp_path):
                '--preserve-positive-evidence-on-recovery', 'YES']
     result = subprocess.run(command, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert capture.read_text().splitlines() == ['positive_match true true true'] * 2
+    # The launcher checks settings, Torch compatibility and dataset preflight.
+    calls = capture.read_text().splitlines()
+    assert calls == ['positive_match true true true'] * 3
     assert 'INSTANCE_CONFIRMATION_MODE: positive_match' in result.stdout
     assert 'ENABLE_POST_CONFIRMATION_CONTRADICTION_CHECK: true' in result.stdout
     assert 'PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY: true' in result.stdout
@@ -430,7 +432,7 @@ def test_launcher_normalizes_overrides_and_exports_new_switch(tmp_path):
     retired = subprocess.run(['bash', 'scripts/run_instance100.sh', '--check-only'],
                              env={**env, 'ENABLE_CONTRADICTION_CHECK': 'false'}, capture_output=True, text=True)
     assert retired.returncode == 2 and 'retired' in retired.stderr
-    assert len(capture.read_text().splitlines()) == 2  # Invalid flags never start Python.
+    assert capture.read_text().splitlines() == calls  # Invalid flags never start Python.
 
 
 def test_launcher_selects_vlm_backend(tmp_path):
@@ -450,6 +452,7 @@ def test_launcher_selects_vlm_backend(tmp_path):
             ('gemini-2.5-flash', 'google/gemini-2.5-flash', 'openrouter'),
             ('qwen3-vl-8b-instruct', 'Qwen/Qwen3-VL-8B-Instruct', 'siliconflow'),
             ('gpt-4o', 'gpt-4o', 'openai'),
+            ('claude-opus-5.5', 'anthropic/claude-opus-5.5', 'openai'),
             ('deepseek-v4.1-flash', 'deepseek-v4.1-flash', 'openai')):
         capture.write_text('')
         options = [] if vlm == 'qwen3.5-flash' else ['--vlm', vlm]

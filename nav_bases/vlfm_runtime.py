@@ -68,6 +68,25 @@ def validate_avs_settings(dataset='instancenav'):
                     'INSTANCE_COLLECT_ONLY=false': not instance_collect_only_enabled()}
     threshold, admission = instance_confirmation_threshold(), verify_before_candidate_enabled()
     gate_only = env_bool('VLFM_GATE_ONLY', False)
+    stop_only = os.environ.get('VLFM_EVIDENCE_RECALL', '').strip().lower() == 'stop'
+    recall = stop_only or env_bool('VLFM_EVIDENCE_RECALL', False)
+    check = os.environ.get('VLFM_DEFER_DISPUTED', '').strip().lower()
+    defer = check in ('context', 'ground') or env_bool('VLFM_DEFER_DISPUTED', False)
+    if recall or defer:
+        requirements['evidence recall and deferral require passive single-positive instance verification'] = (
+            enabled and not gate_only and not summary['candidate_approach'] and threshold == 1
+            and summary['scope'] == 'instance' and summary['rejection_policy'] == 'none')
+        requirements['evidence recall requires a multi-image model client'] = (
+            os.environ.get('PSGNAV_MODEL_BACKEND', 'openai') == 'openai')
+        summary.update(evidence_recall=recall, defer_disputed=defer)
+        if stop_only:
+            summary['recall_stop_only'] = True
+        if check in ('context', 'ground'):
+            summary[check + '_check'] = True
+    if env_bool('VLFM_VIEW_GATED_VOTE', False):
+        requirements['VLFM_VIEW_GATED_VOTE requires passive two-vote verification'] = (
+            enabled and not summary['candidate_approach'] and threshold == 2)
+        summary['view_gated_vote'] = True
     if gate_only:
         requirements['VLFM_GATE_ONLY with one confirmation, no rejection, no approach, instance scope'] = (
             enabled and not summary['candidate_approach'] and summary['scope'] == 'instance'

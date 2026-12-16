@@ -18,6 +18,7 @@ target map, i.e. which may become the navigation goal and end the episode with S
 This module has no VLFM or habitat imports, so it is unit-tested on its own.
 """
 from dataclasses import dataclass
+import math
 from typing import Callable, List, Optional, Sequence
 
 import numpy as np
@@ -142,6 +143,11 @@ class RejectionDecision(AVSDecision):
 class TwoVoteDecision(AVSDecision):
     """A first yes is evidence only. A later step must verify the same geometry."""
 
+    def __init__(self, *args, view_pose=None, **kwargs):
+        # Only the view-gated ablation supplies a current (x, y, yaw_deg) callback.
+        self.view_pose = view_pose
+        super().__init__(*args, **kwargs)
+
     def reset(self):
         super().reset()
         self.first_votes = []
@@ -154,7 +160,7 @@ class TwoVoteDecision(AVSDecision):
         # Associate all visible eligible boxes before reading answers: a nearby
         # positive must not take the first vote of a better-matching negative.
         pairs = []
-        for track, (_, tree) in enumerate(self.first_votes):
+        for track, (_, tree, _) in enumerate(self.first_votes):
             for i in indices:
                 distance = _cloud_distance(tree, proposals[i].cloud, self.same_instance_m)
                 if np.isfinite(distance):
@@ -166,6 +172,17 @@ class TwoVoteDecision(AVSDecision):
                 used.add(track)
         return matched
 
+    def _view_changed(self, track, pose, context, box_index):
+        first_step, _, (x, y, heading) = self.first_votes[track]
+        distance = math.hypot(pose[0] - x, pose[1] - y)
+        turn = abs((pose[2] - heading + 180) % 360 - 180)
+        # Allow for float32 GPS/compass roundoff at two forward steps or one turn.
+        eligible = context['step'] > first_step and (distance >= 0.5 - 1e-5 or turn >= 30 - 1e-4)
+        self._log('vlfm_vote_view', context=context, box_index=box_index, track_id=track,
+                  first_yes_step=first_step, displacement_m=distance, heading_change_deg=turn,
+                  eligible=eligible)
+        return eligible
+
     def _confirm(self, proposals, indices, rgb, context):
         step = context['step']
         # Duplicate detections of one box must share the same first vote.
@@ -173,6 +190,16 @@ class TwoVoteDecision(AVSDecision):
         representatives = {box: i for i, box in boxes.items()}
         matched = self._match_first_votes(proposals, representatives.values())
         tracks = {boxes[i]: track for i, track in matched.items()}
+        pose = None
+        if self.view_pose is not None:
+            pose = tuple(map(float, self.view_pose()))
+            if len(pose) != 3 or not all(map(math.isfinite, pose)):
+                raise ValueError('View-gated confirmation requires finite x, y and heading in degrees')
+            # Match before filtering. Other candidates must still get their first vote.
+            indices = [i for i in indices if boxes[i] not in tracks
+                       or self._view_changed(tracks[boxes[i]], pose, context, i)]
+            if not indices:
+                return []
         answers = self._answers(proposals, indices, rgb, context)
         accepted = []
         for i, answer in zip(indices, answers):
@@ -184,7 +211,7 @@ class TwoVoteDecision(AVSDecision):
                     accepted.append(i)
             elif answer == 'yes':
                 track = len(self.first_votes)
-                self.first_votes.append((step, _cloud_tree(proposals[i].cloud)))
+                self.first_votes.append((step, _cloud_tree(proposals[i].cloud), pose))
                 tracks[boxes[i]] = track
             self._log('vlfm_vote_observation', context=context, box_index=i, answer=answer,
                       track_id=track, first_yes_step=previous_step, confirmed=i in accepted)

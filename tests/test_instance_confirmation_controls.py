@@ -290,8 +290,9 @@ def test_failed_stage_never_becomes_a_vote(controls, stage):
 def test_launcher_exports_controls_and_accepts_legacy_cli_alias(tmp_path):
     fake = tmp_path / 'python'
     fake.write_text('#!/bin/bash\nif [[ "$1" == "-" ]]; then cat >/dev/null; fi\n'
-                    'printf "%s %s %s\\n" "$ENABLE_INSTANCE_CONFIRMATION" '
-                    '"$INSTANCE_CONFIRMATION_THRESHOLD" "$VERIFY_BEFORE_CANDIDATE" >> "$CONTROL_CAPTURE"\n')
+                    'printf "%s %s %s %s %s\\n" "$1" "$ENABLE_INSTANCE_CONFIRMATION" '
+                    '"$INSTANCE_CONFIRMATION_THRESHOLD" "$VERIFY_BEFORE_CANDIDATE" '
+                    '"$VLFM_VIEW_GATED_VOTE" >> "$CONTROL_CAPTURE"\n')
     fake.chmod(0o755)
     capture = tmp_path / 'capture'
     env = {**os.environ, 'PSGNAV_PYTHON': str(fake), 'CONTROL_CAPTURE': str(capture),
@@ -301,12 +302,15 @@ def test_launcher_exports_controls_and_accepts_legacy_cli_alias(tmp_path):
            'PRESERVE_POSITIVE_EVIDENCE_ON_RECOVERY': 'false'}
     env.pop('ENABLE_CONTRADICTION_CHECK', None)
     env.pop('ENABLE_INSTANCE_CONFIRMATION', None)
+    env.pop('VLFM_VIEW_GATED_VOTE', None)
     command = ['bash', 'scripts/run_instance100.sh', '--check-only',
                '--enable-instance-confirmation-before-find-goal', 'no',
                '--instance-confirmation-threshold', '3', '--verify-before-candidate', 'NO']
     result = subprocess.run(command, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert capture.read_text().splitlines() == ['false 3 false'] * 2
+    # Configuration validation, Torch compatibility check, then dataset preflight.
+    assert capture.read_text().splitlines() == [
+        f'{entry} false 3 false false' for entry in ('-', '-', 'tools/preflight_instancenav.py')]
     assert 'INSTANCE_CONFIRMATION_THRESHOLD: 3' in result.stdout
     assert 'VERIFY_BEFORE_CANDIDATE: false' in result.stdout
     for options in (['--instance-confirmation-threshold', '0'], ['--instance-confirmation-threshold'],
