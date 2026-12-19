@@ -412,24 +412,27 @@ class VLFMNavAgent:
             if self.avs_settings.get('defer_disputed'):
                 from nav_bases.vlfm_recall import DeferredMatch
                 self.policy.avs = DeferredMatch(self._verify, evidence=self.policy.recall, pose=self._vote_pose,
+                                                defer_iou=self.avs_settings['defer_iou'],
                                                 context_check=self.avs_settings.get('context_check', False),
                                                 ground_check=self.avs_settings.get('ground_check', False),
+                                                uniform_check=self.avs_settings.get('uniform_check', False),
                                                 distance_threshold=self.distance_threshold, log=log_instance_verification)
             elif self.avs_settings['candidate_approach']:
                 from nav_bases.vlfm_approach import ApproachDecision
                 self.policy.avs = ApproachDecision(self._verify, distance_threshold=self.distance_threshold,
                                                    admission=self.avs_settings['admission'],
                                                    threshold=self.avs_settings['threshold'], log=log_instance_verification)
+            elif self.avs_settings['threshold'] == 2:
+                from nav_bases.avs_decision import TwoVoteDecision
+                self.policy.avs = TwoVoteDecision(self._verify, distance_threshold=self.distance_threshold,
+                                                  exclude_no=self.avs_settings['rejection_policy'] == 'no',
+                                                  view_pose=self._vote_pose if self.avs_settings.get('view_gated_vote') else None,
+                                                  log=log_instance_verification)
             elif self.avs_settings['rejection_policy'] != 'none':
                 from nav_bases.avs_decision import RejectionDecision
                 self.policy.avs = RejectionDecision(self._verify, distance_threshold=self.distance_threshold,
                                                      rejection_policy=self.avs_settings['rejection_policy'],
                                                      log=log_instance_verification)
-            elif self.avs_settings['threshold'] == 2:
-                from nav_bases.avs_decision import TwoVoteDecision
-                self.policy.avs = TwoVoteDecision(self._verify, distance_threshold=self.distance_threshold,
-                                                  view_pose=self._vote_pose if self.avs_settings.get('view_gated_vote') else None,
-                                                  log=log_instance_verification)
             else:
                 self.policy.avs = AVSDecision(self._verify, distance_threshold=self.distance_threshold,
                                               log=log_instance_verification, gate_only=self.avs_settings['gate_only'])

@@ -101,6 +101,36 @@ def test_passive_rejection_filters_only_matching_geometry_until_episode_reset(po
     assert decision.select([first[0]], None, {'step': 1}) == [0]
 
 
+def test_two_votes_can_permanently_exclude_no_without_resetting_other_votes():
+    a = Proposal([0, 0, 1, 1], cloud(1, 0), 2)
+    b = Proposal([2, 0, 3, 1], cloud(4, 0), 2)
+    verify = mock.Mock(side_effect=[['yes', 'yes'], ['no', 'unknown'], ['yes'], ['yes'], ['yes']])
+    decision = TwoVoteDecision(verify, exclude_no=True)
+    assert decision.select([a, b], None, {'step': 1}) == []
+    assert decision.select([a, b], None, {'step': 2}) == []
+    assert decision.first_votes[0] is None
+    assert decision.select([a], None, {'step': 3}) == []
+    assert decision.select([a, b], None, {'step': 4}) == [1]
+    assert verify.call_args.args[2]['box_indices'] == [1]
+    decision.withdraw('target_map_cleared')
+    assert decision.select([a], None, {'step': 5}) == []
+    assert verify.call_count == 3
+    decision.reset()
+    assert decision.select([a], None, {'step': 1}) == []
+    assert decision.select([a], None, {'step': 2}) == [0]
+
+
+def test_two_votes_exclude_first_no_and_do_not_double_count_same_frame():
+    a = Proposal([0, 0, 1, 1], cloud(1, 0), 2)
+    b = Proposal([2, 0, 3, 1], cloud(4, 0), 2)
+    verify = mock.Mock(side_effect=[['no', 'yes', 'yes'], ['yes'], ['yes']])
+    decision = TwoVoteDecision(verify, exclude_no=True)
+    assert decision.select([a, b, b], None, {'step': 1}) == []
+    assert decision.select([a, b], None, {'step': 1}) == []
+    assert verify.call_args.args[2]['box_indices'] == [1]
+    assert decision.select([a, b], None, {'step': 2}) == [1]
+
+
 def test_passive_two_votes_require_distinct_near_steps_on_the_same_candidate():
     first = Proposal([0, 0, 1, 1], cloud(1, 0), 2)
     later = Proposal(first.box, cloud(1.4, 0), 2.4)
@@ -232,7 +262,7 @@ def test_provisional_waypoint_is_not_a_committed_stop(case):
 
 @pytest.mark.parametrize('preset, threshold, admission, radius', [
     ('RA', 1, True, None), ('B', 1, False, None), ('E5', 2, False, None), ('E1', 0, False, None),
-    ('A0E5', 2, False, None), ('A0E5_view', 2, False, None),
+    ('A0E5', 2, False, None), ('A0E5_view', 2, False, None), ('A0E5_no', 2, False, None),
     *[('A0', 1, False, r) for r in (None, 2, 3, 5)],
 ])
 def test_selection_presets_wire_actual_agent(preset, threshold, admission, radius, monkeypatch):
@@ -243,9 +273,11 @@ def test_selection_presets_wire_actual_agent(preset, threshold, admission, radiu
 
     gated = preset == 'A0E5_view'
     monkeypatch.setenv('VLFM_VIEW_GATED_VOTE', str(gated))
-    for k, v in settings('A0E5' if gated else preset, nav_base='vlfm',
+    for k, v in settings('A0E5' if preset.startswith('A0E5') else preset, nav_base='vlfm',
                          overrides={'INSTANCE_VERIFICATION_PROMPT': 'match_visible_evidence'}).items():
         monkeypatch.setenv(k, v)
+    if preset == 'A0E5_no':
+        monkeypatch.setenv('INSTANCE_REJECTION_POLICY', 'no')
     if radius is None:
         monkeypatch.delenv('VLFM_VERIFICATION_RADIUS_M', raising=False)
     else:
@@ -274,6 +306,7 @@ def test_selection_presets_wire_actual_agent(preset, threshold, admission, radiu
         return
     if preset.startswith('A0E5'):
         assert type(a.policy.avs) is TwoVoteDecision
+        assert a.policy.avs.exclude_no == (preset == 'A0E5_no')
         candidate = Proposal([0, 0, 4, 4], cloud(1, 1), 2)
         for step, angle in enumerate((150, 150, -180) if gated else (150, 150), 1):
             a.total_steps = step
@@ -357,6 +390,30 @@ def test_recall_can_abstain_at_frontier_stop_and_rejects_malformed_boxes():
             parse_box(raw, (640, 480))
 
 
+@pytest.mark.parametrize('threshold,kept', [(None, [0]), ('0.05', [0, 1]), ('0.20', [])])
+def test_defer_iou_threshold_on_unboxed_localization(monkeypatch, threshold, kept):
+    from nav_bases.vlfm_recall import DeferredMatch, EvidenceRecall
+    from nav_bases.vlfm_runtime import validate_avs_settings
+    monkeypatch.setenv('VLFM_DEFER_DISPUTED', 'true')
+    monkeypatch.setenv('ENABLE_CANDIDATE_APPROACH', 'false')
+    monkeypatch.setenv('VERIFY_BEFORE_CANDIDATE', 'false')
+    monkeypatch.setenv('ENABLE_INSTANCE_CONFIRMATION', 'true')
+    monkeypatch.setenv('PSGNAV_MODEL_BACKEND', 'openai')
+    if threshold is None:
+        monkeypatch.delenv('VLFM_DEFER_IOU', raising=False)
+    else:
+        monkeypatch.setenv('VLFM_DEFER_IOU', threshold)
+    memory = EvidenceRecall(mock.Mock(), mock.Mock(), 500)
+    memory.reset('chair', {'intrinsic_attributes': 'blue chair ' * 15})
+    memory.client.complete.return_value = '[0,0,1000,1000]'
+    avs = DeferredMatch(mock.Mock(return_value=['yes', 'yes']), evidence=memory,
+                        pose=lambda: (0., 0., 0.), defer_iou=validate_avs_settings()['defer_iou'])
+    # The two proposals cover exactly 10% and 5% of the localized box.
+    items = [Proposal([0, 0, w, 20], cloud(2, w), 2.) for w in (2, 1)]
+    assert avs.select(items, np.zeros((20, 20, 3), np.uint8), {'step': 1}) == kept
+    assert bool(avs.fallback) == (not kept)
+
+
 @pytest.mark.parametrize('long_query', [False, True])
 def test_disputed_matches_are_reversible_once_a_view_changes_or_exploration_ends(long_query):
     from nav_bases.vlfm_recall import DeferredMatch, EvidenceRecall
@@ -402,6 +459,23 @@ def test_ground_check_keeps_localized_positives_and_defers_valid_empty_answers(r
     assert np.array_equal(np.asarray(memory.client.complete.call_args.kwargs['image']), rgb)
 
 
+@pytest.mark.parametrize('response,kept', [
+    ('{"bbox_2d":[]}', [0, 1]), ('[700,700,900,900]', []), ('[[0,0]]', [0, 1]),
+    ('[0,0,400,400]', [0]), ('[500,0,900,400]', [1])])
+def test_uniform_check_uses_original_localization_and_abstains_on_empty(response, kept):
+    from nav_bases.vlfm_recall import DeferredMatch, EvidenceRecall
+    memory = EvidenceRecall(mock.Mock(), mock.Mock(), 500)
+    memory.reset('chair', {'intrinsic_attributes': 'blue chair'})
+    memory.client.complete.return_value = response
+    avs = DeferredMatch(mock.Mock(return_value=['yes', 'yes']), evidence=memory,
+                        pose=lambda: (0., 0., 0.), uniform_check=True)
+    items = [Proposal([x, 0, x+4, 4], cloud(2, x), 2.) for x in (0, 5)]
+    assert avs.select(items, np.zeros((10, 10, 3), np.uint8), {'step': 1}) == kept
+    assert bool(avs.fallback) == (not kept)
+    prompt = memory.client.complete.call_args_list[0].args[0]
+    assert 'bbox_2d' in prompt and 'generic category match' not in prompt
+
+
 @pytest.mark.parametrize('decision,keep,retain', [
     ('match', True, False), ('unclear', False, True), ('conflict', False, False)])
 def test_context_check_uses_only_nearby_past_views(decision, keep, retain):
@@ -425,6 +499,8 @@ def test_context_check_uses_only_nearby_past_views(decision, keep, retain):
 
 
 @pytest.mark.parametrize('env,ok', [
+    ({'VLFM_DEFER_DISPUTED': 'uniform', 'ENABLE_CANDIDATE_APPROACH': 'false',
+      'ENABLE_INSTANCE_CONFIRMATION': 'true', 'PSGNAV_MODEL_BACKEND': 'openai'}, True),
     ({'VLFM_DEFER_DISPUTED': 'ground', 'ENABLE_CANDIDATE_APPROACH': 'false',
       'ENABLE_INSTANCE_CONFIRMATION': 'true', 'PSGNAV_MODEL_BACKEND': 'openai'}, True),
     ({'ENABLE_CANDIDATE_APPROACH': 'false', 'VLFM_EVIDENCE_RECALL': 'true',
@@ -452,6 +528,10 @@ def test_context_check_uses_only_nearby_past_views(decision, keep, retain):
     ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no', 'VLFM_GATE_ONLY': 'true'}, False),
     ({'ENABLE_CANDIDATE_APPROACH': 'true', 'INSTANCE_REJECTION_POLICY': 'no'}, False),
     ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no',
+      'INSTANCE_CONFIRMATION_THRESHOLD': '2', 'INSTANCE_CONFIRMATION_COUNT_UNIT': 'frame'}, True),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'no',
+      'VLFM_VIEW_GATED_VOTE': 'true', 'INSTANCE_CONFIRMATION_THRESHOLD': '2', 'INSTANCE_CONFIRMATION_COUNT_UNIT': 'frame'}, False),
+    ({'ENABLE_CANDIDATE_APPROACH': 'false', 'INSTANCE_REJECTION_POLICY': 'non_yes',
       'INSTANCE_CONFIRMATION_THRESHOLD': '2', 'INSTANCE_CONFIRMATION_COUNT_UNIT': 'frame'}, False),
 ])
 def test_vlfm_avs_supported_settings(env, ok):

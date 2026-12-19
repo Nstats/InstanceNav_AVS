@@ -71,7 +71,8 @@ def validate_avs_settings(dataset='instancenav'):
     stop_only = os.environ.get('VLFM_EVIDENCE_RECALL', '').strip().lower() == 'stop'
     recall = stop_only or env_bool('VLFM_EVIDENCE_RECALL', False)
     check = os.environ.get('VLFM_DEFER_DISPUTED', '').strip().lower()
-    defer = check in ('context', 'ground') or env_bool('VLFM_DEFER_DISPUTED', False)
+    named_check = check in ('context', 'ground', 'uniform')
+    defer = named_check or env_bool('VLFM_DEFER_DISPUTED', False)
     if recall or defer:
         requirements['evidence recall and deferral require passive single-positive instance verification'] = (
             enabled and not gate_only and not summary['candidate_approach'] and threshold == 1
@@ -79,9 +80,14 @@ def validate_avs_settings(dataset='instancenav'):
         requirements['evidence recall requires a multi-image model client'] = (
             os.environ.get('PSGNAV_MODEL_BACKEND', 'openai') == 'openai')
         summary.update(evidence_recall=recall, defer_disputed=defer)
+        if defer:
+            iou = float(os.environ.get('VLFM_DEFER_IOU', '0.10'))
+            if not 0 < iou <= 1:
+                raise ValueError('VLFM_DEFER_IOU must be in (0, 1]')
+            summary['defer_iou'] = iou
         if stop_only:
             summary['recall_stop_only'] = True
-        if check in ('context', 'ground'):
+        if named_check:
             summary[check + '_check'] = True
     if env_bool('VLFM_VIEW_GATED_VOTE', False):
         requirements['VLFM_VIEW_GATED_VOTE requires passive two-vote verification'] = (
@@ -112,9 +118,10 @@ def validate_avs_settings(dataset='instancenav'):
             requirements.update({
                 'VERIFY_BEFORE_CANDIDATE=false': not admission,
                 'INSTANCE_CONFIRMATION_THRESHOLD=1 or 2': threshold in (1, 2),
-                'two votes require frame counting, instance scope and no rejection': threshold == 1 or (
+                'two votes require frame counting, instance scope and optional explicit-no exclusion': threshold == 1 or (
                     summary['count_unit'] == 'frame' and summary['scope'] == 'instance'
-                    and summary['rejection_policy'] == 'none'),
+                    and (summary['rejection_policy'] == 'none' or (
+                        summary['rejection_policy'] == 'no' and not summary.get('view_gated_vote')))),
                 'rejection requires episode and instance scope': summary['rejection_policy'] == 'none' or (
                     summary['rejection_scope'] == 'episode' and summary['scope'] == 'instance'),
             })

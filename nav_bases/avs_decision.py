@@ -100,14 +100,8 @@ def _cloud_distance(tree, cloud, radius):
     return float(distances.min())
 
 
-class RejectionDecision(AVSDecision):
+class _ExclusionMemory(AVSDecision):
     """Keep rejected geometry until episode reset, including across map withdrawals."""
-
-    def __init__(self, verify, *, rejection_policy, **kwargs):
-        if rejection_policy not in ('no', 'non_yes'):
-            raise ValueError('Expected no or non_yes rejection policy')
-        self.rejection_policy = rejection_policy
-        super().__init__(verify, **kwargs)
 
     def reset(self):
         super().reset()
@@ -116,12 +110,26 @@ class RejectionDecision(AVSDecision):
     def _excluded(self, cloud):
         return any(np.isfinite(_cloud_distance(tree, cloud, self.same_instance_m)) for tree in self.rejected)
 
+    def _exclude(self, proposal, context, i, answer):
+        self.rejected.append(_cloud_tree(proposal.cloud))
+        self._log('vlfm_candidate_excluded', context=context, box_index=i, answer=answer)
+
     def _same_instance(self, cloud):
+        if not self.rejected:
+            return super()._same_instance(cloud)
         # If two close instances got different verdicts in the same frame,
         # refine the accepted one only when its recorded geometry is closer.
         accepted = self._committed_distance(cloud)
         return np.isfinite(accepted) and all(
             accepted < _cloud_distance(tree, cloud, self.same_instance_m) for tree in self.rejected)
+
+
+class RejectionDecision(_ExclusionMemory):
+    def __init__(self, verify, *, rejection_policy, **kwargs):
+        if rejection_policy not in ('no', 'non_yes'):
+            raise ValueError('Expected no or non_yes rejection policy')
+        self.rejection_policy = rejection_policy
+        super().__init__(verify, **kwargs)
 
     def _confirm(self, proposals, indices, rgb, context):
         kept = [i for i in indices if not self._excluded(proposals[i].cloud)]
@@ -133,17 +141,17 @@ class RejectionDecision(AVSDecision):
             if answer == 'yes':
                 positives.append(i)
             elif answer == 'no' or self.rejection_policy == 'non_yes':
-                self.rejected.append(_cloud_tree(proposals[i].cloud))
-                self._log('vlfm_candidate_excluded', context=context, box_index=i, answer=answer)
+                self._exclude(proposals[i], context, i, answer)
         # Each current box gets its own verdict. A newly rejected neighbour
         # affects future observations, not a different yes box in this batch.
         return positives
 
 
-class TwoVoteDecision(AVSDecision):
+class TwoVoteDecision(_ExclusionMemory):
     """A first yes is evidence only. A later step must verify the same geometry."""
 
-    def __init__(self, *args, view_pose=None, **kwargs):
+    def __init__(self, *args, view_pose=None, exclude_no=False, **kwargs):
+        self.exclude_no = exclude_no
         # Only the view-gated ablation supplies a current (x, y, yaw_deg) callback.
         self.view_pose = view_pose
         super().__init__(*args, **kwargs)
@@ -160,7 +168,10 @@ class TwoVoteDecision(AVSDecision):
         # Associate all visible eligible boxes before reading answers: a nearby
         # positive must not take the first vote of a better-matching negative.
         pairs = []
-        for track, (_, tree, _) in enumerate(self.first_votes):
+        for track, vote in enumerate(self.first_votes):
+            if vote is None:  # Keep track IDs stable when a later no invalidates a vote.
+                continue
+            _, tree, _ = vote
             for i in indices:
                 distance = _cloud_distance(tree, proposals[i].cloud, self.same_instance_m)
                 if np.isfinite(distance):
@@ -185,6 +196,10 @@ class TwoVoteDecision(AVSDecision):
 
     def _confirm(self, proposals, indices, rgb, context):
         step = context['step']
+        if self.exclude_no:
+            indices = [i for i in indices if not self._excluded(proposals[i].cloud)]
+            if not indices:
+                return []
         # Duplicate detections of one box must share the same first vote.
         boxes = {i: tuple(proposals[i].box) for i in indices}
         representatives = {box: i for i, box in boxes.items()}
@@ -202,17 +217,25 @@ class TwoVoteDecision(AVSDecision):
                 return []
         answers = self._answers(proposals, indices, rgb, context)
         accepted = []
+        vetoed = {boxes[i] for i, answer in zip(indices, answers) if answer == 'no'} if self.exclude_no else set()
         for i, answer in zip(indices, answers):
             track = tracks.get(boxes[i])
             previous_step = None
             if track is not None:
                 previous_step = self.first_votes[track][0]
-                if answer == 'yes' and step > previous_step:
+                if answer == 'yes' and step > previous_step and boxes[i] not in vetoed:
                     accepted.append(i)
             elif answer == 'yes':
                 track = len(self.first_votes)
                 self.first_votes.append((step, _cloud_tree(proposals[i].cloud), pose))
                 tracks[boxes[i]] = track
+            if self.exclude_no and answer == 'no':
+                self._exclude(proposals[i], context, i, answer)
             self._log('vlfm_vote_observation', context=context, box_index=i, answer=answer,
                       track_id=track, first_yes_step=previous_step, confirmed=i in accepted)
+        # Suppress only the matched vote, never a separate neighbour in the same batch.
+        if vetoed:
+            for box in vetoed:
+                if box in tracks:
+                    self.first_votes[tracks[box]] = None
         return accepted

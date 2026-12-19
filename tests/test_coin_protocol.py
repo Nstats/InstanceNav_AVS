@@ -1,4 +1,5 @@
 """CoIN protocol: config values, DistractorSuccess, stop rule, dataset gating, launcher defaults."""
+import json
 import os
 import re
 import subprocess
@@ -11,6 +12,30 @@ import pytest
 from instancenav_characterization_support import env
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize('action,steps,expected', [(0, 500, True), (1, 500, False), (0, 499, None)])
+def test_rescore_coin_stop_at_budget(monkeypatch, tmp_path, action, steps, expected):
+    from tools import summarize_coin
+
+    monkeypatch.setattr(summarize_coin, '__file__', str(tmp_path / 'tools' / 'summarize_coin.py'))
+    (tmp_path / 'outputs').mkdir()
+    (tmp_path / 'schedule.json').write_text(json.dumps(
+        {'assignments': [dict(dataset_index=0, gpu=0, status='done')]}))
+    row = dict(scene_id='scene', episode_id=1, goal_object_id=2, dataset_index=0, num_steps=steps,
+               distance_to_goal=0.7, success=0, spl=0, softspl=0.5)
+    end = dict(row, final_dtg_gt=0.7, termination='step_limit')
+    (tmp_path / 'outputs' / 'coin_test_gpu0.log').write_text(
+        '[Schedule] event=claim dataset_index=0 scene_id=scene episode_id=1 goal_object_id=2\n'
+        '[Step] {"dataset_index":0,"action":2,"atomic_steps":1}\n'
+        + '[Step] ' + json.dumps(dict(dataset_index=0, action=action, atomic_steps=steps)) + '\n'
+        + '[EpisodeEnd] ' + json.dumps(end) + '\n')
+    info = dict(total=1, timestamp='test')
+    if expected is None:
+        with pytest.raises(ValueError, match='inconsistent terminal action'):
+            summarize_coin.scoring_evidence(tmp_path, info, [row])
+    else:
+        assert summarize_coin.scoring_evidence(tmp_path, info, [row])[0][0] is expected
 
 
 @pytest.fixture(scope='module')

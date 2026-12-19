@@ -220,11 +220,14 @@ def _overlap(a, b):
 class DeferredMatch(AVSDecision):
     """A disputed positive is an option for later, never a permanent exclusion."""
 
-    def __init__(self, verify, *, evidence, pose, context_check=False, ground_check=False, **kwargs):
+    def __init__(self, verify, *, evidence, pose, context_check=False, ground_check=False,
+                 uniform_check=False, defer_iou=0.10, **kwargs):
         self.evidence = evidence
         self.pose = pose
         self.context_check = context_check
         self.ground_check = ground_check
+        self.uniform_check = uniform_check
+        self.defer_iou = defer_iou
         super().__init__(verify, **kwargs)
 
     def reset(self):
@@ -300,7 +303,7 @@ class DeferredMatch(AVSDecision):
         if self.context_check:
             verdict = self._context_verdict(proposals, yes, rgb, context)
             accepted = yes if verdict in (None, 'match') else []
-        elif not self.ground_check and len(ev.description.split()) <= 24:
+        elif not (self.ground_check or self.uniform_check) and len(ev.description.split()) <= 24:
             image = Image.fromarray(rgb[..., :3])
             prompt = _AREA_PROMPT.format(category=ev.category, text=ev.description)
             conflict = _ask(ev.client, prompt, [image], _conflict, dict(context, stage='area'))
@@ -308,7 +311,7 @@ class DeferredMatch(AVSDecision):
         else:
             image = Image.fromarray(rgb[..., :3])
             box = locate(ev.client, image, ev.category, ev.description, context, require_evidence=self.ground_check)
-            accepted = [i for i in yes if box is None or (box and _overlap(proposals[i].box, box) >= .1)]
+            accepted = [i for i in yes if box is None or (box and _overlap(proposals[i].box, box) >= self.defer_iou)]
             if self.ground_check and not accepted:
                 verdict = 'alternative' if box else 'unlocated'
         if accepted:

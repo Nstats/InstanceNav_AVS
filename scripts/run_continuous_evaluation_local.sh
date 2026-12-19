@@ -1,12 +1,56 @@
 #!/usr/bin/env bash
-# VLFM + 8B，A0E5-View：先跑 InstanceNav val，再跑 CoIN val_unseen。
-# 首次 yes 后，相对首票位移达到 0.5 m 或朝向改变 30° 才重查该候选。
+# AsymNav 第 2 轮。每个配置各跑一次 InstanceNav val 和 CoIN val_unseen 全集。
+# 无参数启动或断点续跑，--status 只读查看进度，--check-only 只检查配置。
+# --exclude-two 只跑表 2 缺少的组合，独立存放，不计入第二轮。
 set -e
-if (( $# )); then
-  echo "用法：bash scripts/run_continuous_evaluation_local.sh" >&2
+# 参数实验入口提供独立的配置清单和执行函数，共用排队、续跑和结果核验。
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  variants=(base both no two onlydefer stop)
+  round=r2
+  variant_runner=run_variant
+  if [[ ${1:-} == --exclude-two ]]; then
+    variants=(exclude_two)
+    round=r1
+    shift
+  fi
+fi
+if (( $# > 1 )) || [[ $# == 1 && $1 != --status && $1 != --check-only ]]; then
+  echo "用法：bash $0 [--status | --check-only]" >&2
   exit 2
 fi
-cd "$(dirname "$0")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mode=${1:-run}
+if [[ $mode == --status ]]; then
+  python - "$round" "${variants[@]}" <<'PY'
+import json, sys
+from pathlib import Path
+
+total = finished = 0
+run, *variants = sys.argv[1:]
+print(f'{"Flash " + run:<13} {"InstanceNav":<20} CoIN unseen')
+for variant in variants:
+    cells = []
+    for ds, size in [('instancenav', 1000), ('coin', 459)]:
+        path = Path(f'data/results_{ds}_study_{ds}_full_flash_{variant}_{run}')
+        schedule = path / 'schedule.json'
+        report = path / 'experiment_0/merge_status.json'
+        n, state = 0, 'pending'
+        if schedule.exists():
+            q = json.loads(schedule.read_text())
+            n = len({r['dataset_index'] for r in q['assignments'] if r['status'] == 'done'})
+            state = 'partial'
+        if report.exists():
+            r = json.loads(report.read_text())
+            if n == size == r['total'] == r['completed'] and not (r['missing_indices'] or r['duplicate_indices']):
+                state = 'OK'
+                finished += 1
+        cells.append(f'{n}/{size} {state}')
+        total += n
+    print(f'{variant:<13} {cells[0]:<20} {cells[1]}')
+print(f'{total}/{1459*len(variants)} episodes, {finished}/{2*len(variants)} groups verified')
+PY
+  exit
+fi
 # 本机队列跟随当前激活的 conda 环境，覆盖终端里遗留的旧解释器路径。
 if [[ -n "${CONDA_PREFIX:-}" ]]; then
   export PSGNAV_PYTHON="$CONDA_PREFIX/bin/python"
@@ -28,27 +72,34 @@ if ! flock -n 9; then
   exit 1
 fi
 
-# 已合并完整的组直接跳过。其余组沿用原时间戳，有进度就续跑。
+# 仅补齐缺失的题，不重跑已合并的组。
 run_group() {
-  local results=$1 marker=$2
+  local results=$1 expected=$2
   shift 2
   local report="$results/experiment_0/merge_status.json"
   local -a resume=()
-  if [[ -f "$report" ]] && "${PSGNAV_PYTHON:-python}" - "$report" <<'PY'
+  if [[ $mode == --check-only ]]; then
+    "$@" --check-only
+    return
+  fi
+  if [[ -f "$report" ]] && "${PSGNAV_PYTHON:-python}" - "$report" "$expected" <<'PY'
 import json, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
-complete = result["completed"] == result["total"] and not result["missing_indices"] and not result["duplicate_indices"]
+complete = result["completed"] == result["total"] == int(sys.argv[2]) and not result["missing_indices"] and not result["duplicate_indices"]
 sys.exit(0 if complete else 1)
 PY
   then
     echo "已完成，跳过 $results"
     return 0
   fi
-  if [[ -f "$marker" ]]; then
+  if [[ -f "$results/schedule.json" ]]; then
     resume=(--resume)
   fi
-  "$@" "${resume[@]}" || incomplete+=("$results")
+  echo "[$(date '+%F %T')] $results  defer=$VLFM_DEFER_DISPUTED  recall=$VLFM_EVIDENCE_RECALL"
+  if ! run_with_vlfm "$@" "${resume[@]}"; then
+    incomplete+=("$results")
+  fi
 }
 
 # VLFM 各组共用两套感知服务，每个导航进程连接所在 GPU 的服务。
@@ -73,27 +124,45 @@ stop_vlfm_services() {
   done
 }
 
-run_vlfm_groups() {
-  local pass results report
-  local suite=vlfm_view_vote_8b
-  local inst=inst_val_full_vlfm_A0E5_view_8b_r1
-  local coin=coin_val_unseen_full_vlfm_A0E5_view_8b_r1
-  # 共用两套常驻感知服务。RTX 4080 四路，TITAN RTX 五路。
+run_benchmarks() {
+  local inst=study_instancenav_full_flash_${1}_${round} coin=study_coin_full_flash_${1}_${round}
+  shift
   local -a common=(--full --nav-base vlfm --worker-devices 0,0,0,0,1,1,1,1,1
-                   --vlm qwen3-vl-8b-instruct --instance-verification-prompt match_visible_evidence
-                   --vlfm-view-gated-vote true)
+                   --instance-verification-prompt match_visible_evidence --enable-candidate-approach false "$@")
+  run_group "data/results_instancenav_$inst" 1000 bash scripts/run_instance100.sh \
+    "${common[@]}" --timestamp "$inst"
+  run_group "data/results_coin_$coin" 459 bash scripts/run_coin.sh \
+    "${common[@]}" --instance-confirmation-count-unit frame --timestamp "$coin"
+}
+
+run_variant() {
+  local variant=$1
+  local -x VLFM_DEFER_DISPUTED=false VLFM_EVIDENCE_RECALL=false
+  local -a common=()
+  case "$variant" in
+    base)      ;; # AsymNav−
+    both)      VLFM_DEFER_DISPUTED=true; VLFM_EVIDENCE_RECALL=stop ;; # AsymNav
+    no)        common+=(--instance-rejection-policy no) ;;
+    two)       common+=(--instance-confirmation-threshold 2) ;;
+    exclude_two) common+=(--instance-rejection-policy no --instance-confirmation-threshold 2) ;;
+    onlydefer) VLFM_DEFER_DISPUTED=true ;;
+    stop)      VLFM_EVIDENCE_RECALL=stop ;;
+    *) return 2 ;;
+  esac
+  run_benchmarks "$variant" "${common[@]}"
+}
+
+run_vlfm_groups() {
+  local pass results report variant
+  export VLM=qwen3.5-flash COIN_SPLIT=val_unseen
+  export INSTANCE_CONFIRMATION_THRESHOLD=1 INSTANCE_REJECTION_POLICY=none VLFM_VIEW_GATED_VOTE=false
   local -a incomplete
   for pass in 1 2; do
     incomplete=()
     if (( pass == 2 )); then echo "开始统一补跑"; fi
-    run_group "data/results_instancenav_$inst" "outputs/instance_ablation_runs/$suite/$inst/manifest.json" \
-      run_with_vlfm bash scripts/run_instance_ablation.sh A0E5 "${common[@]}" \
-      --suite "$suite" --timestamp "$inst"
-    results="data/results_coin_$coin"
-    INSTANCE_ABLATION_ID=A0E5 run_group "$results" "$results/schedule.json" \
-      run_with_vlfm bash scripts/run_coin.sh "${common[@]}" --split val_unseen \
-      --enable-candidate-approach false --instance-confirmation-threshold 2 \
-      --instance-confirmation-count-unit frame --timestamp "$coin"
+    for variant in "${variants[@]}"; do
+      "$variant_runner" "$variant"
+    done
     if (( ${#incomplete[@]} == 0 )); then return 0; fi
   done
   for results in "${incomplete[@]}"; do
@@ -105,9 +174,17 @@ run_vlfm_groups() {
 }
 
 source scripts/eval_workers.sh
-vlfm_session=asymnav_vlm_local
+vlfm_session=asymnav_flash_${round}
 vlfm_ready=(0 0)
 export VLFM_PORTS_GPU_0="${VLFM_PORTS_GPU_0:-${GROUNDING_DINO_PORT:-24181},${BLIP2ITM_PORT:-24182},${SAM_PORT:-24183},${YOLOV7_PORT:-24184}}"
 export VLFM_PORTS_GPU_1="${VLFM_PORTS_GPU_1:-24281,24282,24283,24284}"
 trap stop_vlfm_services EXIT
 run_vlfm_groups
+if [[ $mode == run ]]; then
+  echo "[$(date '+%F %T')] AsymNav Flash $round 队列结束"
+  if [[ $round == r1 ]]; then
+    bash scripts/run_continuous_evaluation_local.sh --exclude-two --status
+  else
+    bash "scripts/$(basename "$0")" --status
+  fi
+fi

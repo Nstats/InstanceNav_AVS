@@ -39,7 +39,7 @@ def target_of(row):
     return Path(str(row['scene_id'])).name, str(row.get('goal_object_id'))
 
 
-def scoring_evidence(root, info, rows):
+def logged_scoring_evidence(root, info, rows):
     """Match the merged result to its completed worker attempt and its first and last actions."""
     schedule = json.loads((root / 'schedule.json').read_text())
     done = [a for a in schedule['assignments'] if a['status'] == 'done']
@@ -79,14 +79,25 @@ def scoring_evidence(root, info, rows):
                             continue
                         final = json.loads(last)
                         stopped = final['action'] == 0
+                        # Benchmark._termination_reason checks the step limit before STOP.
+                        # Habitat Success still uses the action executed at the last step.
+                        at_limit = row['num_steps'] == 500 and end['termination'] == 'step_limit'
                         if (first['dataset_index'] != index or final['dataset_index'] != index
                                 or final['atomic_steps'] != row['num_steps']
-                                or end['termination'] != ('stop_called' if stopped else 'step_limit')):
+                                or not 1 <= row['num_steps'] <= 500
+                                or not (at_limit or (stopped and end['termination'] == 'stop_called'))):
                             raise ValueError(f'{log}: inconsistent terminal action at index {index}')
                         evidence[index] = (stopped, first)
                     row = None
-    if evidence.keys() != indexed.keys():
-        raise ValueError(f'{root}: missing matching episode logs for {sorted(indexed.keys() - evidence.keys())}')
+    return evidence
+
+
+def scoring_evidence(root, info, rows):
+    """Standard scoring requires a logged final action for every merged row."""
+    evidence = logged_scoring_evidence(root, info, rows)
+    missing = {row['dataset_index'] for row in rows} - evidence.keys()
+    if missing:
+        raise ValueError(f'{root}: missing matching episode logs for {sorted(missing)}')
     return evidence
 
 
