@@ -391,7 +391,13 @@ def test_invalid_structured_reply_is_not_cached_and_valid_reply_is_reused(endpoi
     assert 'response_format' not in endpoint['calls'][-1]
 
 
-def test_multi_image_payload_preserves_all_views_order_and_cache_identity(endpoint):
+@pytest.mark.parametrize('backend', ['openai', 'siliconflow'])
+def test_multi_image_payload_preserves_all_views_order_and_cache_identity(endpoint, monkeypatch, backend):
+    if backend == 'siliconflow':
+        monkeypatch.setenv('PSGNAV_MODEL_BACKEND', backend)
+        monkeypatch.setenv('SILICONFLOW_API_KEY', 'sf-test-key')
+        monkeypatch.setenv('QWEN_MODEL_NAME', 'Qwen/Qwen3-VL-8B-Instruct')
+        monkeypatch.setenv('SILICONFLOW_BASE_URL', os.environ['DASHSCOPE_BASE_URL'])
     client = ModelClient()
     frames = [Image.new('RGB', (8, 8), color) for color in ('red', 'blue', 'green')]
     client.complete('all observations', images=frames, max_tokens=512)

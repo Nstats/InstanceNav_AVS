@@ -74,11 +74,13 @@ def validate_avs_settings(dataset='instancenav'):
     named_check = check in ('context', 'ground', 'uniform')
     defer = named_check or env_bool('VLFM_DEFER_DISPUTED', False)
     if recall or defer:
+        from utils.model_client import supports_multi_image
+
         requirements['evidence recall and deferral require passive single-positive instance verification'] = (
             enabled and not gate_only and not summary['candidate_approach'] and threshold == 1
             and summary['scope'] == 'instance' and summary['rejection_policy'] == 'none')
-        requirements['evidence recall requires a multi-image model client'] = (
-            os.environ.get('PSGNAV_MODEL_BACKEND', 'openai') == 'openai')
+        requirements['evidence recall requires a multi-image model client'] = supports_multi_image(
+            os.environ.get('PSGNAV_MODEL_BACKEND', 'openai').lower(), os.environ.get('QWEN_MODEL_NAME'))
         summary.update(evidence_recall=recall, defer_disputed=defer)
         if defer:
             iou = float(os.environ.get('VLFM_DEFER_IOU', '0.10'))

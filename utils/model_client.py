@@ -23,6 +23,11 @@ _PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 _CLIENTS = []
 _CLIENTS_LOCK = threading.Lock()
 _TIMING_FIELDS = ("requests", "cache_hits", "seconds", "text_seconds", "vision_seconds")
+_SILICONFLOW_8B = "Qwen/Qwen3-VL-8B-Instruct"
+
+
+def supports_multi_image(backend, model):
+    return backend == "openai" or (backend == "siliconflow" and model == _SILICONFLOW_8B)
 
 
 def load_environment():
@@ -68,7 +73,7 @@ class ModelClient:
             if not self.api_key:
                 raise ValueError("Set OPENROUTER_API_KEY in PSGNAV_ENV_FILE or .env")
         elif self.backend == "siliconflow":
-            self.model = os.environ.get("QWEN_MODEL_NAME", "Qwen/Qwen3-VL-8B-Instruct")
+            self.model = os.environ.get("QWEN_MODEL_NAME", _SILICONFLOW_8B)
             self.api_key = os.environ.get("SILICONFLOW_API_KEY", "")
             base = os.environ.get("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1")
             self.url = base.rstrip("/") + "/chat/completions"
@@ -174,8 +179,8 @@ class ModelClient:
         if images is not None:
             if not isinstance(images, (list, tuple)) or not images:
                 raise ValueError('images must be a nonempty list or tuple')
-            if self.backend != 'openai':
-                raise ValueError('Multi-image requests require the openai-compatible backend')
+            if not supports_multi_image(self.backend, self.model):
+                raise ValueError(f'Multi-image requests are unsupported for {self.backend}/{self.model}')
         if retries is not None and (type(retries) is not int or retries < 0):
             raise ValueError('retries must be a non-negative integer')
         if max_tokens is not None and (type(max_tokens) is not int or max_tokens < 1):

@@ -25,13 +25,20 @@ if [[ $mode == --status ]]; then
 import json, sys
 from pathlib import Path
 
-total = finished = 0
+total = finished = expected = groups = 0
 run, *variants = sys.argv[1:]
-print(f'{"Flash " + run:<13} {"InstanceNav":<20} CoIN unseen')
+print(f'{"AsymNav " + run:<18} {"InstanceNav":<20} CoIN unseen')
 for variant in variants:
+    variant, _, coin_host = variant.partition(':')
+    key = variant if variant.startswith('8b_') else f'flash_{variant}'
     cells = []
     for ds, size in [('instancenav', 1000), ('coin', 459)]:
-        path = Path(f'data/results_{ds}_study_{ds}_full_flash_{variant}_{run}')
+        if ds == 'coin' and coin_host == 'H20':
+            cells.append('H20')
+            continue
+        groups += 1
+        expected += size
+        path = Path(f'data/results_{ds}_study_{ds}_full_{key}_{run}')
         schedule = path / 'schedule.json'
         report = path / 'experiment_0/merge_status.json'
         n, state = 0, 'pending'
@@ -46,8 +53,8 @@ for variant in variants:
                 finished += 1
         cells.append(f'{n}/{size} {state}')
         total += n
-    print(f'{variant:<13} {cells[0]:<20} {cells[1]}')
-print(f'{total}/{1459*len(variants)} episodes, {finished}/{2*len(variants)} groups verified')
+    print(f'{variant:<18} {cells[0]:<20} {cells[1]}')
+print(f'{total}/{expected} episodes, {finished}/{groups} groups verified')
 PY
   exit
 fi
@@ -125,14 +132,22 @@ stop_vlfm_services() {
 }
 
 run_benchmarks() {
-  local inst=study_instancenav_full_flash_${1}_${round} coin=study_coin_full_flash_${1}_${round}
+  local model
+  case "$VLM" in
+    qwen3.5-flash) model=flash ;;
+    qwen3-vl-8b-instruct) model=8b ;;
+    *) echo "未配置测评结果目录的模型: $VLM" >&2; return 2 ;;
+  esac
+  local inst=study_instancenav_full_${model}_${1}_${round} coin=study_coin_full_${model}_${1}_${round}
   shift
   local -a common=(--full --nav-base vlfm --worker-devices 0,0,0,0,1,1,1,1,1
                    --instance-verification-prompt match_visible_evidence --enable-candidate-approach false "$@")
   run_group "data/results_instancenav_$inst" 1000 bash scripts/run_instance100.sh \
     "${common[@]}" --timestamp "$inst"
-  run_group "data/results_coin_$coin" 459 bash scripts/run_coin.sh \
-    "${common[@]}" --instance-confirmation-count-unit frame --timestamp "$coin"
+  if [[ ${COIN_ON_H20:-0} != 1 ]]; then
+    run_group "data/results_coin_$coin" 459 bash scripts/run_coin.sh \
+      "${common[@]}" --instance-confirmation-count-unit frame --timestamp "$coin"
+  fi
 }
 
 run_variant() {
@@ -181,7 +196,7 @@ export VLFM_PORTS_GPU_1="${VLFM_PORTS_GPU_1:-24281,24282,24283,24284}"
 trap stop_vlfm_services EXIT
 run_vlfm_groups
 if [[ $mode == run ]]; then
-  echo "[$(date '+%F %T')] AsymNav Flash $round 队列结束"
+  echo "[$(date '+%F %T')] AsymNav $round 队列结束"
   if [[ $round == r1 ]]; then
     bash scripts/run_continuous_evaluation_local.sh --exclude-two --status
   else
